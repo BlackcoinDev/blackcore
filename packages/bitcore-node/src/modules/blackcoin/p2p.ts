@@ -9,6 +9,9 @@ import { BlackcoinBlockStorage } from './block';
 import { BlackcoinTransactionStorage } from './transaction';
 
 export const BLACKCOIN_PROTOCOL_VERSION = 70016;
+export const MSG_WITNESS_FLAG = 0x40000000;
+export const MSG_WITNESS_TX = MSG_WITNESS_FLAG + 1;
+export const MSG_WITNESS_BLOCK = MSG_WITNESS_FLAG + 2;
 export const BLACKCOIN_NOOP_COMMANDS = [
   'wtxidrelay',
   'sendaddrv2',
@@ -113,6 +116,29 @@ export function configureBlackcoinP2P(worker: {
   for (const cmd of BLACKCOIN_NOOP_COMMANDS) {
     messages.add(cmd, cmd, makeNoopMessage(cmd, bitcoreP2p.Messages.Message));
   }
+
+  // Upgrade TX/BLOCK getdata requests to BIP144 witness inventory types so P2P
+  // block/tx sizes and feeData match RPC getblock [hash, 0] (zero upstream edits).
+  const baseGetData = messages.GetData;
+  const upgradeInvType = (inv: { type: number; hash: Buffer }) => {
+    if (inv.type === bitcoreP2p.Inventory.TYPE.TX) {
+      return new bitcoreP2p.Inventory({ type: MSG_WITNESS_TX, hash: inv.hash });
+    }
+    if (inv.type === bitcoreP2p.Inventory.TYPE.BLOCK) {
+      return new bitcoreP2p.Inventory({ type: MSG_WITNESS_BLOCK, hash: inv.hash });
+    }
+    return inv;
+  };
+  const witnessGetData: any = (inventory: any) =>
+    baseGetData(Array.isArray(inventory) ? inventory.map(upgradeInvType) : inventory);
+  witnessGetData._constructor = baseGetData._constructor;
+  witnessGetData.fromBuffer = baseGetData.fromBuffer;
+  witnessGetData.forBlock = (hash: string) =>
+    baseGetData([bitcoreP2p.Inventory.forItem(MSG_WITNESS_BLOCK, hash)]);
+  witnessGetData.forTransaction = (hash: string) =>
+    baseGetData([bitcoreP2p.Inventory.forItem(MSG_WITNESS_TX, hash)]);
+  witnessGetData.forFilteredBlock = baseGetData.forFilteredBlock;
+  messages.GetData = witnessGetData;
 
   const pool = new bitcoreP2p.Pool({
     addrs: chainConfig.trustedPeers.map((peer: { host: string; port: number }) => ({

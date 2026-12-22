@@ -12,7 +12,9 @@ import { BlackcoinTransactionStorage } from '../../../../src/modules/blackcoin/t
 import {
   BLACKCOIN_NOOP_COMMANDS,
   BLACKCOIN_PROTOCOL_VERSION,
-  BlackcoinP2PWorker
+  BlackcoinP2PWorker,
+  MSG_WITNESS_BLOCK,
+  MSG_WITNESS_TX
 } from '../../../../src/modules/blackcoin/p2p';
 import { BlackcoinVerificationPeer } from '../../../../src/modules/blackcoin/VerificationPeer';
 import { ChainStateProvider } from '../../../../src/providers/chain-state';
@@ -153,6 +155,25 @@ describe('Blackcoin (BLK) bitcore-node module', function() {
       expect(block.hash).to.equal(blkBlocks.mainnet_pos_2tx.hash);
       expect(block.blockSig.length).to.be.greaterThan(0);
       expect(block.transactions[1].isCoinstake()).to.equal(true);
+    });
+
+    it('requests BIP144 MSG_WITNESS_BLOCK and MSG_WITNESS_TX in GetData', () => {
+      const worker = new BlackcoinP2PWorker(makeWorkerConfig('regtest'));
+      const messages = (worker as any).messages;
+      const hash = 'ab'.repeat(32);
+
+      const blkMsg = messages.GetData.forBlock(hash);
+      expect(blkMsg.inventory[0].type).to.equal(MSG_WITNESS_BLOCK);
+
+      const txMsg = messages.GetData.forTransaction(hash);
+      expect(txMsg.inventory[0].type).to.equal(MSG_WITNESS_TX);
+
+      const invMsg = messages.GetData([
+        { type: 1, hash: Buffer.alloc(32, 1) },
+        { type: 2, hash: Buffer.alloc(32, 2) },
+        { type: 3, hash: Buffer.alloc(32, 3) }
+      ]);
+      expect(invMsg.inventory.map((i: any) => i.type)).to.deep.equal([MSG_WITNESS_TX, MSG_WITNESS_BLOCK, 3]);
     });
   });
 
