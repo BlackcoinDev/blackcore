@@ -1,0 +1,44 @@
+{
+  "bitcoreNode": {
+    "port": 3000,
+    "dbHost": "mongo",
+    "dbName": "blackcore_regtest",
+    "dbPort": "27017",
+    "numWorkers": 1,
+    "services": {
+      "api": {
+        "rateLimiter": {
+          "disabled": true,
+          "whitelist": ["::ffff:127.0.0.1", "::1"]
+        },
+        "wallets": {
+          "allowCreationBeforeCompleteSync": true
+        }
+      },
+      "socket": {
+        "bwsKeys": []
+      }
+    },
+    "chains": {
+      "BLK": {
+        "regtest": {
+          "chainSource": "p2p",
+          "threads": 0,
+          "trustedPeers": [
+            {
+              "host": "host.docker.internal",
+              "port": 35714
+            }
+          ],
+          "rpc": {
+            "protocol": "http",
+            "host": "host.docker.internal",
+            "port": 35715,
+            "username": "blackcoin",
+            "password": "blackcoin"
+          }
+        }
+      }
+    }
+  }
+}
