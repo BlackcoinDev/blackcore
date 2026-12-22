@@ -40,13 +40,14 @@ Copy from **`packages/bitcore-lib`** (not `bitcore-lib-ltc`, so Schnorr, Taproot
 - Optional `docker-compose.test.local.yml`: add `node_modules_bitcore_lib_blk` volume (1-line edit).
 
 ### Minimal File Diffs vs. `packages/bitcore-lib`
-1. **`lib/networks.js`**: define **only** `livenet` (`mainnet`), `testnet`, and `regtest`:
+1. **`lib/networks.js`**: define **only** `livenet` (`alias: 'mainnet'`), `testnet`, and `regtest` (each must carry its `alias` so `Networks.get('mainnet')` resolves from `bitcore-node` configs):
    - `regtest`: port `35714`, magic `0x70352206`, pubkey `111`, script `196`, privkey `239`, bech32 `'blrt'`, xpub `0x0488b21e`, xprv `0x0488ade4`, `dnsSeeds: []`, genesis `0000724595fb3b9609d441cbfb9577615c292abf07d996d3edabc48de843642d`.
    - `testnet`: port `25714`, magic `0xcdf2c0ef`, pubkey `111`, script `196`, privkey `239`, bech32 `'tblk'`, xpub `0x043587cf`, xprv `0x04358394`, `blackcoin.nl` DNS seeds, genesis `0000724595fb3b9609d441cbfb9577615c292abf07d996d3edabc48de843642d`.
-   - `livenet` (`mainnet`): port `15714`, magic `0x70352205`, pubkey `25`, script `85`, privkey `153`, bech32 `'blk'`, xpub `0x0488b21e`, xprv `0x0488ade4`, `blackcoin.nl` DNS seeds, genesis `000001faef25dec4fbcf906e6242621df2c183bf232f263d0ba5b101911e4563`.
+   - `livenet` (`alias: 'mainnet'`): port `15714`, magic `0x70352205`, pubkey `25`, script `85`, privkey `153`, bech32 `'blk'`, xpub `0x0488b21e`, xprv `0x0488ade4`, `blackcoin.nl` DNS seeds, genesis `000001faef25dec4fbcf906e6242621df2c183bf232f263d0ba5b101911e4563`.
 2. **`lib/crypto/hash.js`**: add `Hash.scrypt(buf)` returning **raw little-endian** `scrypt(buf, buf, 1024, 1, 1, 32)` (do **not** copy LTC's `BufferUtil.reverse(...)`).
 3. **`lib/block/blockheader.js`**:
    - Add optional `flags` (`uint32_t`, default `0`) with explicit disk (80B) vs. wire (84B, `SER_POSMARKER`) reader/writer methods.
+   - **`toBuffer()` must always emit the 80-byte disk header** (never `nFlags`), so hashing/merkle calculations are unaffected; only the explicit wire helper emits the extra 4-byte flag.
    - `_getHash()`: double-SHA256 of the 80-byte disk header when `version > 6`, otherwise little-endian `Hash.scrypt(header80)`. Never include `flags` in hash.
    - Port `getDifficulty()` formula from LTC (identical to `blackcoin-more-284/src/rpc/blockchain.cpp:80-92`).
 4. **`lib/block/block.js`**:
@@ -54,13 +55,14 @@ Copy from **`packages/bitcore-lib`** (not `bitcore-lib-ltc`, so Schnorr, Taproot
    - Expose two explicit deserializers:
      - `Block.fromBuffer(buf)` — **disk format** (no `nFlags`), matching RPC `getblock [hash, 0]`.
      - `Block.fromRaw(buf)` — **wire format** (with `nFlags` under `SER_POSMARKER`), matching P2P `block` messages (`bitcore-p2p` prefers `fromRaw`).
+   - **Define `fromRaw`/`toRaw` on `Block.prototype` as well as statically.** `bitcore-p2p`'s `commands/block.js:29-41` checks `this.Block.prototype.fromRaw` / `toRaw` to select wire parsing, then invokes the static `Block.fromRaw(payload)`. If only the static method exists, the prototype check is false and P2P blocks silently fall back to disk `fromBuffer`.
    - Align `toBuffer()` / `toRaw()` consistently with `size` reporting.
 5. **`lib/transaction/transaction.js`**:
    - Keep `CURRENT_VERSION = 2` and **always create/sign new transactions as v2** (never v1).
    - Keep **read/deserialization** (and txid/sighash) support for historical v1 transactions: when `(version | 0) < 2` (signed int32 comparison), read/write `uint32_t nTime` immediately after `version` so syncing/verifying historical `testnet`/`mainnet` blocks works.
    - Add `Transaction.prototype.isCoinstake()`: `inputs.length > 0 && !inputs[0].isNull() && outputs.length >= 2 && outputs[0].satoshis === 0 && outputs[0].script.chunks.length === 0`.
    - Relax Bitcoin's 21M `MAX_MONEY` cap to match `INT64_MAX` (`src/consensus/amount.h:27`) — set as the **string** `'9223372036854775807'` (not a JS number literal, which overflows `Number.MAX_SAFE_INTEGER` and rounds silently when passed to `new BN(Transaction.MAX_MONEY, 10)`).
-   - Update `DUST_AMOUNT` to match Blackcoin's higher `DUST_RELAY_TX_FEE = 100000` sat/kvB (`src/policy/policy.h:55`, vs. BTC's `546` at 3 sat/vB).
+   - Replace BTC's flat `DUST_AMOUNT = 546` to match Blackcoin's `DUST_RELAY_TX_FEE = 100000` sat/kvB (`src/policy/policy.h:55`). Core's formula (`src/policy/policy.cpp:28-42`) is `182 * dustRelayFee / 1000` for P2PKH = **18,200 sats**, and `98 * dustRelayFee / 1000` for P2WPKH = **9,800 sats** (not `546 * 100`; do not use a flat `54,600`). Either compute per output script type in `_hasDustOutputs` or choose a deliberate conservative constant and keep change/dust logic consistent.
 6. **`lib/transaction/sighash.js` & `lib/transaction/sighashwitness.js`**:
    - Include `nTime` immediately after `version` when `(version | 0) < 2` (matches `src/script/interpreter.cpp:1334-1337, 1611-1614`).
 7. **`lib/message.js`**: change magic string to `'BlackCoin Signed Message:\n'` (capital `C`).
@@ -69,9 +71,10 @@ Copy from **`packages/bitcore-lib`** (not `bitcore-lib-ltc`, so Schnorr, Taproot
 ### Phase 1 Tests
 - Header hash for both `nVersion <= 6` (scrypt, verified against known genesis/historical hash) and `nVersion > 6` (double-SHA256).
 - Built-in mainnet genesis vector (`src/kernel/chainparams.cpp:45-46, 156-158`): `nVersion=1`, `nTime=1393221600`, `nBits=0x1e0fffff`, `nNonce=164482`, `vchBlockSig=[]`, v1 coinbase `nTime=1393221600`, `merkleRoot=12630d16a97f24b287c8c2594dda5fb98c9e6c70fc61d44191931ea2aa08dc90`, scrypt `hash=000001faef25dec4fbcf906e6242621df2c183bf232f263d0ba5b101911e4563`.
-- `Block.fromBuffer` (no `nFlags`) vs. `Block.fromRaw` (with `nFlags`), both with `vchBlockSig`.
+- `Block.fromBuffer` (no `nFlags`) vs. `Block.fromRaw` (with `nFlags`), both with `vchBlockSig`; confirm `Block.prototype.fromRaw`/`toRaw` exist (so `bitcore-p2p` selects wire format) and `BlockHeader.toBuffer()` is 80B while the wire header is 84B.
+- Dust thresholds: P2PKH `18200` sats, P2WPKH `9800` sats at `DUST_RELAY_TX_FEE = 100000`.
 - `Transaction` v1 (`nTime` round-trip, txid, legacy + BIP143 sighash) and v2 (no `nTime`, Taproot BIP341).
-- `isCoinstake()` true/false edge cases, `MAX_MONEY > 21M`, `BlackCoin Signed Message:\n`, `blackcoin:` URI, and `regtest`/`testnet`/`mainnet` address encoding/decoding.
+- `isCoinstake()` true/false edge cases, `MAX_MONEY > 21M`, `BlackCoin Signed Message:\n`, `blackcoin:` URI, and `regtest`/`testnet`/`mainnet` address encoding/decoding (including `Networks.get('mainnet')` alias resolution).
 
 ---
 
@@ -130,20 +133,23 @@ Copy from **`packages/bitcore-lib`** (not `bitcore-lib-ltc`, so Schnorr, Taproot
 2. **`src/modules/blackcoin/p2p.ts`** (`BlackcoinP2PWorker extends BitcoinP2PWorker`):
    - Resolve **`const blkNetwork = this.bitcoreLib.Networks.get(this.network)`** and pass the **`Network` object** (not a string!) to **both** `Messages` and `Pool`.
    - Instantiate `Messages` with `protocolVersion: 70016`, `network: blkNetwork`, `Block`, `BlockHeader`, `Transaction` from `bitcore-lib-blk`.
-   - Call `this.messages.add(...)` to:
+   - Call `this.messages.add(key, name, Command)` (**3-argument signature**; see `messages/index.js:107-110`) to:
      - Override `'headers'` with `BlackcoinHeadersMessage` (parses 80B header + 4B `nFlags` + `0x00` `vtx` count + `0x00` `vchBlockSig` length = 86B/entry).
-     - Register no-op `Message` handlers for `wtxidrelay`, `sendaddrv2`, `sendcmpct`, `addrv2`, `sendheaders`, and `feefilter`.
+     - Register a tiny `NoopMessage` subclass (per command or shared) for `wtxidrelay`, `sendaddrv2`, `sendcmpct`, `addrv2`, `sendheaders`, and `feefilter`. The base `Message` implements neither `setPayload` nor `getPayload`, so passing bare `Message` throws and triggers `peer.js`'s silent disconnect. `NoopMessage` must set `this.command = key` in its constructor (for `peer.js`'s `this.emit(message.command, message)`), define a no-op `setPayload()`, and return `Buffer.alloc(0)` from `getPayload()`.
+   - Extract a **shared helper** (e.g. `configureBlackcoinP2P(worker)`) that sets `messages`/`pool`/protocol/network/custom commands, and use it from both `BlackcoinP2PWorker` and `BlackcoinVerificationPeer` (otherwise the verification peer keeps vanilla Bitcoin `Messages`/`Pool` and cannot connect to `blackmored`).
    - Pass `blockModel: BlackcoinBlockStorage`.
    - **Recreate `this.multiThreadSync`** (and re-attach its `once('INITIALSYNCDONE', ...)` listener) after `super(...)`, because `BitcoinP2PWorker`'s constructor initializes it with `deserializeBlock: (rawHex) => new this.bitcoreLib.Block(...)`. Use `this.bitcoreLib.Block.fromBuffer(Buffer.from(rawHex, 'hex'))` (disk format, no `nFlags`).
 3. **`src/modules/blackcoin/block.ts`** (`BlackcoinBlock extends BitcoinBlock`):
-   - In `getBlockOp()`: detect PoS blocks (`block.transactions.length > 1 && block.transactions[1].isCoinstake()`); look up the coinstake's input coins in `CoinStorage` (already persisted from prior blocks since `getBlockOp()` runs before `batchImport()`) and compute PoS `reward` from `coinstake.outputAmount - coinstakeInputTotal` (instead of dummy `vtx[0].outputAmount === 0`).
+   - In `getBlockOp()`: call `super.getBlockOp(params)` and overwrite `op.updateOne.update.$set.reward` when the block is PoS (`block.transactions.length > 1 && block.transactions[1].isCoinstake()`). Look up coinstake input coins in `CoinStorage` (guaranteed persisted because `UtxoMultiThreadSync.processOrderedBlocks()` processes/commits blocks strictly sequentially in height order and `getBlockOp()` runs before `batchImport()`), and compute PoS `reward = coinstake.outputAmount - coinstakeInputTotal` instead of the dummy `vtx[0].outputAmount === 0`.
    - Override `getBlockFee()`: skip both `coinbase` and `coinstake` transactions, and return zeros when `feeRates.length === 0` (guarding against `NaN`).
 4. **`src/modules/blackcoin/VerificationPeer.ts`** (`extends VerificationPeer`):
+   - Run the shared P2P configuration helper after `super(...)` (as above), since `VerificationPeer` extends `BitcoinP2PWorker` and inherits vanilla Bitcoin `Messages`/`Pool`.
+   - Override `resync()` (or the block-processing path) because base `VerificationPeer.resync()` at `VerificationPeer.ts:122` calls **`BitcoinBlockStorage.processBlock(...)` directly instead of `this.blockModel.processBlock(...)`**, which would bypass `BlackcoinBlock`. Use `BlackcoinBlockStorage.processBlock(...)`. (The other `BitcoinBlockStorage` references at lines 94, 123, 129, 155, 184-185 are collection reads/updates and are fine.)
    - Allow `tx.fee < 0` when `tx` is a coinstake (`tx.coinstake === true` or equivalent check) instead of emitting `NEG_FEE`.
 5. **`src/providers/chain-state/blk/blk.ts`** (`BLKStateProvider extends InternalStateProvider`):
-   - Override `getFee()`: call `getmempoolinfo` (`mempoolminfee` / `minrelaytxfee`) or `getnetworkinfo` (`relayfee`), cached with `CacheStorage.getGlobalAndRefresh`, returning `{ feerate, blocks: target }`.
+   - Override `getFee()`: call `getmempoolinfo` (`mempoolminfee` / `minrelaytxfee`) or `getnetworkinfo` (`relayfee`), cached with `CacheStorage.getGlobalAndRefresh`, returning `{ feerate, blocks: target }` with **`feerate` in BLK/kvB** (matches `estimatesmartfee` / the `/fee/:target` API contract; leave `defaultFeeMode` unset in `blackcore.*.config.json`). The sat/byte conversion belongs only in `BlkRpc.estimateFee()`.
    - Override `getBlockFee()`: skip both `coinbase` and `coinstake`, guard `feeRates.length === 0`.
-   - Override `isValid()`: strip `blackcoin:` URI prefix before calling `Validation.validateAddress()`.
+   - Override `isValid()`: `isValidAddress`/`extractAddress` are private in `internal.ts:683-695`, so reproduce the short public dispatch (64-hex block/tx, address check, numeric block index) and strip `blackcoin:` only for the address check before calling `Validation.validateAddress()`.
 
 ### Minimal Upstream Edits
 - `package.json`: add `@bitpay-labs/bitcore-lib-blk`.
@@ -154,6 +160,7 @@ Copy from **`packages/bitcore-lib`** (not `bitcore-lib-ltc`, so Schnorr, Taproot
 - `src/models/transaction.ts` (2 small backward-compatible lines, kept for chain indexing accuracy — **not** wallet staking):
   - Guard `address` when `output.script.toAddress(network)` returns `false` (store `""` instead of literal `"false"`).
   - Persist `coinstake: typeof tx.isCoinstake === 'function' ? tx.isCoinstake() : false` so `getBlockFee()` and `VerificationPeer` can cleanly identify PoS coinstakes when indexing blocks from MongoDB.
+  - *Optional follow-up:* persist `coinstake` on `Coin` docs as well if coin-level API/maturity handling is ever required (wallets are send/receive only for now, so not needed for the initial scope).
 - *(If even those 2 lines in `src/models/transaction.ts` are skipped, `BlackcoinBlock.getBlockFee()`, `BLKStateProvider.getBlockFee()`, and `BlackcoinVerificationPeer` would have to detect coinstakes heuristically via `fee < 0 && !coinbase`, which is less clean than storing `coinstake`.)*
 - *(Do **not** edit `packages/bitcore-p2p`, `src/routes/api/fee.ts`, `src/providers/chain-state/internal/`, `src/services/socket.ts`, or `src/services/event.ts`.)*
 
