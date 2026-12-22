@@ -41,3 +41,22 @@ const btc = rpc.get('BTC');
 // Call the method on the instance
 const tx = btc.getTransaction('txid1');
 ```
+
+### Blackcoin (`BLK`)
+
+Blackcoin uses `BlkRpc` (`bitcoind-rpc`) and supports `mainnet` (port `15715`), `testnet` (port `25715`), and `regtest` (port `35715`):
+
+```javascript
+const rpc = new CryptoRpc({
+  chain: 'BLK',
+  protocol: 'http',
+  host: 'localhost',
+  port: 35715,
+  user: 'my-user',
+  pass: 'my-password'
+});
+
+const blk = rpc.get('BLK');
+const feeSatPerByte = await blk.estimateFee(); // getmempoolinfo -> minrelaytxfee -> getnetworkinfo.relayfee
+const tx = await blk.getTransaction({ txid: 'txid1', detail: true }); // sets coinstake/reward/fee=0 for PoS coinstakes
+```

@@ -1,4 +1,5 @@
 import { BchRpc } from './bch/BchRpc';
+import { BlkRpc } from './blk/BlkRpc';
 import { BtcRpc } from './btc/BtcRpc';
 import { DogeRpc } from './doge/DogeRpc';
 import { Erc20Rpc } from './erc20/Erc20Rpc';
@@ -11,7 +12,7 @@ import { SplRpc } from './sol/SplRpc';
 import { XrpRpc } from './xrp/XrpRpc';
 
 /** Any chain or token client CryptoRpc can hold */
-export type ChainRpc = BtcRpc | BchRpc | DogeRpc | LtcRpc | LndRpc | XrpRpc | EthRpc | MaticRpc | Erc20Rpc | SolRpc | SplRpc;
+export type ChainRpc = BtcRpc | BchRpc | BlkRpc | DogeRpc | LtcRpc | LndRpc | XrpRpc | EthRpc | MaticRpc | Erc20Rpc | SolRpc | SplRpc;
 
 export interface TokenConfig {
   /** Token standard, e.g. 'ERC20' or 'SPL' */
@@ -58,6 +59,7 @@ const RpcClasses = {
   XRP: XrpRpc,
   DOGE: DogeRpc,
   LTC: LtcRpc,
+  BLK: BlkRpc,
   LNBTC: LndRpc,
   MATIC: MaticRpc, // keeping for backwards compatibility 
   SOL: SolRpc,
@@ -86,6 +88,9 @@ const TokenClasses = {
   },
   LTC: {
     native: LtcRpc
+  },
+  BLK: {
+    native: BlkRpc
   },
   LNBTC: {
     native: LndRpc
