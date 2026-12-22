@@ -1,6 +1,7 @@
 import util from 'util';
 import {
   BitcoreLib as Bitcore,
+  BitcoreLibBlk as BitcoreBlk,
   BitcoreLibCash as BitcoreCash,
   BitcoreLibDoge as BitcoreDoge,
   BitcoreLibLtc as BitcoreLtc,
@@ -77,6 +78,7 @@ const Bitcore_ = {
   xrp: Bitcore,
   doge: BitcoreDoge,
   ltc: BitcoreLtc,
+  blk: BitcoreBlk,
   sol: Bitcore,
 };
 

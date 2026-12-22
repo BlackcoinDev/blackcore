@@ -24,6 +24,11 @@ const PROVIDERS = {
       livenet: 'https://api.bitcore.io',
       testnet4: 'https://api.bitcore.io'
     },
+    blk: {
+      // Override via config.blockchainExplorerOpts.blk.<network>.url for self-hosted blackcore-node
+      livenet: 'https://api.bitcore.io',
+      testnet: 'https://api.bitcore.io'
+    },
     xrp: {
       livenet: 'https://api-xrp.bitcore.io',
       testnet: 'https://api-xrp.bitcore.io'

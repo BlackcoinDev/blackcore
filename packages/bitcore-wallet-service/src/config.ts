@@ -82,6 +82,15 @@ const Config = (): any => {
           url: 'https://api.bitcore.io'
         }
       },
+      blk: {
+        // Override with your self-hosted blackcore-node URL for BLK
+        livenet: {
+          url: 'https://api.bitcore.io'
+        },
+        testnet: {
+          url: 'https://api.bitcore.io'
+        }
+      },
       xrp: {
         livenet: {
           url: 'https://api-xrp.bitcore.io'

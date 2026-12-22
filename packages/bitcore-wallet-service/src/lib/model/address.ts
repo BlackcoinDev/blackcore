@@ -1,5 +1,6 @@
 import {
   BitcoreLib,
+  BitcoreLibBlk,
   BitcoreLibCash,
   BitcoreLibDoge,
   BitcoreLibLtc,
@@ -50,7 +51,8 @@ export class Address {
     btc: BitcoreLib,
     bch: BitcoreLibCash,
     doge: BitcoreLibDoge,
-    ltc: BitcoreLibLtc
+    ltc: BitcoreLibLtc,
+    blk: BitcoreLibBlk
   };
 
   static create(opts) {

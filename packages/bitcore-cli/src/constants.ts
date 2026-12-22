@@ -152,6 +152,7 @@ const CHAIN_COLOR = {
   doge: COLOR.beige,
   // For LTC, medium gray background with bold black text to evoke the silver color of Litecoin
   ltc: '\x1b[48;2;169;169;169m\x1b[1m\x1b[38;2;0;0;0m%s\x1b[39m\x1b[22m\x1b[49m',
+  blk: '\x1b[48;2;0;0;0m\x1b[1m\x1b[38;2;255;255;255m%s\x1b[39m\x1b[22m\x1b[49m',
   // For Ethereum, using a blue color that is commonly associated with the Ethereum logo
   eth: '\x1b[38;2;97;125;234m%s\x1b[39m',
   // For Polygon, using a pink color that is commonly associated with the Polygon logo
@@ -200,6 +201,21 @@ const ADDRESS_TYPE = {
     singleSig: {
       P2WPKH: 'witnesspubkeyhash',
       P2PKH: 'pubkeyhash',
+    },
+    multiSig: {
+      P2WSH: 'witnessscripthash',
+      P2SH: 'scripthash',
+    },
+    thresholdSig: {
+      P2WPKH: 'witnesspubkeyhash',
+      P2PKH: 'pubkeyhash',
+    }
+  },
+  BLK: {
+    singleSig: {
+      P2WPKH: 'witnesspubkeyhash',
+      P2PKH: 'pubkeyhash',
+      P2TR: 'taproot'
     },
     multiSig: {
       P2WSH: 'witnessscripthash',

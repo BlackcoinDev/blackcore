@@ -14,6 +14,7 @@ export const Constants = {
     XRP: 'xrp',
     DOGE: 'doge',
     LTC: 'ltc',
+    BLK: 'blk',
     SOL: 'sol'
   },
 
@@ -83,7 +84,8 @@ export const Constants = {
     BTC: 'btc',
     BCH: 'bch',
     DOGE: 'doge',
-    LTC: 'ltc'
+    LTC: 'ltc',
+    BLK: 'blk'
   },
 
   EVM_CHAINS: {
@@ -112,6 +114,7 @@ export const Constants = {
     eth: ['livenet', 'sepolia', 'holesky', 'regtest'],
     matic: ['livenet', 'amoy', 'regtest'],
     ltc: ['livenet', 'testnet4', 'regtest'],
+    blk: ['livenet', 'testnet', 'regtest'],
     doge: ['livenet', 'testnet3', 'regtest'],
     xrp: ['livenet', 'testnet', 'regtest'],
     arb: ['livenet', 'sepolia', 'holesky', 'regtest'],
@@ -134,6 +137,9 @@ export const Constants = {
     ltc: {
       mainnet: 'livenet',
       testnet: 'testnet4'
+    },
+    blk: {
+      mainnet: 'livenet'
     },
     doge: {
       mainnet: 'livenet',
@@ -183,11 +189,13 @@ export const Constants = {
 
   NATIVE_SEGWIT_CHAINS: {
     BTC: 'btc',
-    LTC: 'ltc'
+    LTC: 'ltc',
+    BLK: 'blk'
   },
 
   TAPROOT_CHAINS: {
-    BTC: 'btc'
+    BTC: 'btc',
+    BLK: 'blk'
   },
 
   DERIVATION_STRATEGIES: {
@@ -233,7 +241,8 @@ export const Constants = {
     arc: { testnet: 0, livenet: 0 },
     xrp: { testnet: 300, livenet: 0 },
     doge: { testnet: 300, livenet: 0 },
-    ltc: { testnet: 300, livenet: 0 }
+    ltc: { testnet: 300, livenet: 0 },
+    blk: { testnet: 300, livenet: 0 }
   } as const satisfies Record<string, { [network: string]: number }>,
 
   /**

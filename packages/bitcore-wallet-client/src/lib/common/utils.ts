@@ -2,6 +2,7 @@
 
 import {
   BitcoreLib,
+  BitcoreLibBlk,
   BitcoreLibCash,
   BitcoreLibDoge,
   BitcoreLibLtc,
@@ -28,6 +29,7 @@ const Bitcore_ = {
   xrp: BitcoreLib,
   doge: BitcoreLibDoge,
   ltc: BitcoreLibLtc,
+  blk: BitcoreLibBlk,
   sol: BitcoreLib
 };
 const PrivateKey = BitcoreLib.PrivateKey;
@@ -360,7 +362,7 @@ export class Utils {
 
       const t = new bitcore.Transaction();
 
-      if (txp.version >= 4) {
+      if (txp.version >= 4 || chain === 'blk') {
         t.setVersion(2);
       } else {
         t.setVersion(1);

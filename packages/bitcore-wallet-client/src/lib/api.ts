@@ -35,6 +35,7 @@ const Bitcore_ = {
   xrp: CWC.BitcoreLib,
   doge: CWC.BitcoreLibDoge,
   ltc: CWC.BitcoreLibLtc,
+  blk: CWC.BitcoreLibBlk,
   sol: CWC.BitcoreLib,
 };
 
@@ -2567,7 +2568,7 @@ export class API extends EventEmitter {
       const weightedSize = [];
 
       const isSegwit =
-        (txp.coin == 'btc' || txp.coin == 'ltc') &&
+        (txp.coin == 'btc' || txp.coin == 'ltc' || txp.coin == 'blk') &&
         (txp.addressType == 'P2WSH' || txp.addressType == 'P2WPKH');
 
       let i = 0;
@@ -3746,10 +3747,12 @@ export class API extends EventEmitter {
           { coin: 'sol', chain: 'sol', network: 'livenet' },
           { coin: 'doge', chain: 'doge', network: 'livenet' },
           { coin: 'ltc', chain: 'ltc', network: 'livenet' },
+          { coin: 'blk', chain: 'blk', network: 'livenet' },
           { coin: 'btc', chain: 'btc', network: 'livenet', multisig: true },
           { coin: 'bch', chain: 'bch', network: 'livenet', multisig: true },
           { coin: 'doge', chain: 'doge', network: 'livenet', multisig: true },
-          { coin: 'ltc', chain: 'ltc', network: 'livenet', multisig: true }
+          { coin: 'ltc', chain: 'ltc', network: 'livenet', multisig: true },
+          { coin: 'blk', chain: 'blk', network: 'livenet', multisig: true }
         ];
 
         if (k.use44forMultisig) {

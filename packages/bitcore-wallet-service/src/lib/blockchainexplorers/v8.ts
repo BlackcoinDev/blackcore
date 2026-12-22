@@ -1,6 +1,7 @@
 import * as crypto from 'crypto';
 import {
   BitcoreLib as Bitcore,
+  BitcoreLibBlk,
   BitcoreLibCash,
   BitcoreLibDoge,
   BitcoreLibLtc
@@ -24,6 +25,7 @@ const Bitcore_ = {
   xrp: Bitcore,
   doge: BitcoreLibDoge,
   ltc: BitcoreLibLtc,
+  blk: BitcoreLibBlk,
   arb: Bitcore,
   op: Bitcore,
   base: Bitcore,

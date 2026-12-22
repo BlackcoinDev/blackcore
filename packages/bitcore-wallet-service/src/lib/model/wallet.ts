@@ -1,5 +1,6 @@
 import {
   BitcoreLib,
+  BitcoreLibBlk,
   BitcoreLibCash,
   BitcoreLibDoge,
   BitcoreLibLtc,
@@ -28,6 +29,7 @@ const Bitcore = {
   xrp: BitcoreLib,
   doge: BitcoreLibDoge,
   ltc: BitcoreLibLtc,
+  blk: BitcoreLibBlk,
   sol: BitcoreLib,
 };
 

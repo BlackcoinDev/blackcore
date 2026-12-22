@@ -22,6 +22,7 @@ const MAX_FEE_PER_KB = {
   xrp: 1000 * 1e6, // 1000 XRP
   doge: 10000 * 1000, // 10k sat/b
   ltc: 10000 * 1000, // 10k sat/b
+  blk: 10000 * 1000, // 10k sat/b
   sol: 15000
 };
 

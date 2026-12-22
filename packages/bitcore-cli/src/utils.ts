@@ -284,6 +284,7 @@ export class Utils {
       case 'bch':
       case 'doge':
       case 'ltc':
+      case 'blk':
         return 'sat/kB';
       case 'xrp':
         return 'drops';
@@ -324,6 +325,7 @@ export class Utils {
       case 'bch':
       case 'doge':
       case 'ltc':
+      case 'blk':
         return (sats / 1e8).toLocaleString('fullwide', { useGrouping: false, minimumFractionDigits: 0, maximumFractionDigits: 8 });
       case 'xrp':
         return (sats / 1e6).toLocaleString('fullwide', { useGrouping: false, minimumFractionDigits: 0, maximumFractionDigits: 6 });
@@ -348,6 +350,7 @@ export class Utils {
       case 'bch':
       case 'doge':
       case 'ltc':
+      case 'blk':
         return convert(1e8);
       case 'xrp':
         return convert(1e6);

@@ -340,6 +340,7 @@ export class EmailService {
       xrp: 'XRP',
       doge: 'DOGE',
       ltc: 'LTC',
+      blk: 'BLK',
       usdc: 'USDC',
       pyusd: 'PYUSD',
       usdp: 'USDP',

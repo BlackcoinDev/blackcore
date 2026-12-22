@@ -586,6 +586,8 @@ export class Key {
       coinCode = '3';
     } else if (chain == 'ltc') {
       coinCode = '2';
+    } else if (chain == 'blk') {
+      coinCode = '10';
     } else if (chain == 'sol') {
       coinCode = '501';
       addChange = true; // Solana does not use change addresses. Standard is keeping this at 0

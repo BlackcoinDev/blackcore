@@ -1,5 +1,6 @@
 import {
   BitcoreLib as Bitcore,
+  BitcoreLibBlk,
   BitcoreLibCash,
   BitcoreLibDoge,
   BitcoreLibLtc,
@@ -26,7 +27,8 @@ const ADDRESS_LIB_BY_CHAIN: Record<string, { Address: new (address: string) => {
   btc: Bitcore,
   bch: BitcoreLibCash,
   doge: BitcoreLibDoge,
-  ltc: BitcoreLibLtc
+  ltc: BitcoreLibLtc,
+  blk: BitcoreLibBlk
 };
 
 interface PayproEntry {

@@ -265,6 +265,33 @@ export const Defaults = {
         defaultValue: 10000
       }
     ],
+    blk: [
+      {
+        name: 'urgent',
+        nbBlocks: 2,
+        defaultValue: 100000
+      },
+      {
+        name: 'priority',
+        nbBlocks: 2,
+        defaultValue: 100000
+      },
+      {
+        name: 'normal',
+        nbBlocks: 3,
+        defaultValue: 100000
+      },
+      {
+        name: 'economy',
+        nbBlocks: 6,
+        defaultValue: 100000
+      },
+      {
+        name: 'superEconomy',
+        nbBlocks: 24,
+        defaultValue: 100000
+      }
+    ],
     sol: [
       {
         name: 'normal',
@@ -402,6 +429,7 @@ export const Defaults = {
     xrp: 1000000000000,
     doge: 100000000 * 100,
     ltc: 10000 * 1000, // 10k sat/b
+    blk: 10000 * 1000, // 10k sat/b
     sol: 15000 // Lamports per signature
   },
 
@@ -417,6 +445,7 @@ export const Defaults = {
     xrp: 0,
     doge: 0,
     ltc: 0,
+    blk: 0,
     sol: 0,
   },
 
@@ -431,7 +460,8 @@ export const Defaults = {
     arc: 1 * 1e18, // 1 USDC
     xrp: 1 * 1e6, // 1 xrp
     doge: 400 * 1e8,
-    ltc: 0.05 * 1e8
+    ltc: 0.05 * 1e8,
+    blk: 0.05 * 1e8
   },
 
   // ETH

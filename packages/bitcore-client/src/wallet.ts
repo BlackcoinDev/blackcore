@@ -5,6 +5,7 @@ import path from 'path';
 import Mnemonic from '@bitpay-labs/bitcore-mnemonic';
 import {
   BitcoreLib,
+  BitcoreLibBlk,
   BitcoreLibCash,
   BitcoreLibDoge,
   BitcoreLibLtc,
@@ -32,6 +33,7 @@ const chainLibs = {
   BCH: BitcoreLibCash,
   DOGE: BitcoreLibDoge,
   LTC: BitcoreLibLtc,
+  BLK: BitcoreLibBlk,
   ETH: { Web3, ethers },
   MATIC: { Web3, ethers },
   ARB: { Web3, ethers },
@@ -48,6 +50,7 @@ const baseUrls = {
   BCH: 'https://api.bitcore.io/api',
   DOGE: 'https://api.bitcore.io/api',
   LTC: 'https://api.bitcore.io/api',
+  BLK: 'https://api.bitcore.io/api',
   ETH: 'https://api-eth.bitcore.io/api',
   MATIC: 'https://api-matic.bitcore.io/api',
   ARB: 'https://api-eth.bitcore.io/api',
@@ -303,7 +306,7 @@ export class Wallet {
    */
   isUtxoChain() {
     // the toUpperCase() should not be necessary, but it's here just in case.
-    return ['BTC', 'BCH', 'DOGE', 'LTC'].includes(this.chain?.toUpperCase() || 'BTC');
+    return ['BTC', 'BCH', 'DOGE', 'LTC', 'BLK'].includes(this.chain?.toUpperCase() || 'BTC');
   }
 
   /**
@@ -1208,6 +1211,23 @@ export const AddressTypes = {
     // witnesspubkeyhash
     witnesspubkeyhash: 'witnesspubkeyhash',
     p2wpkh: 'witnesspubkeyhash',
+  },
+  BLK: {
+    // pubkeyhash
+    pubkeyhash: 'pubkeyhash',
+    p2pkh: 'pubkeyhash',
+
+    // scripthash
+    scripthash: 'scripthash',
+    p2sh: 'scripthash',
+
+    // witnesspubkeyhash
+    witnesspubkeyhash: 'witnesspubkeyhash',
+    p2wpkh: 'witnesspubkeyhash',
+
+    // taproot
+    taproot: 'taproot',
+    p2tr: 'taproot'
   },
   DOGE: {
     // pubkeyhash

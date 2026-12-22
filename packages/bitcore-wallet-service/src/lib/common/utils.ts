@@ -1,5 +1,6 @@
 import {
   BitcoreLib,
+  BitcoreLibBlk,
   BitcoreLibCash,
   BitcoreLibDoge,
   BitcoreLibLtc,
@@ -21,7 +22,8 @@ const Bitcore_ = {
   btc: BitcoreLib,
   bch: BitcoreLibCash,
   doge: BitcoreLibDoge,
-  ltc: BitcoreLibLtc
+  ltc: BitcoreLibLtc,
+  blk: BitcoreLibBlk
 };
 
 export const Utils = {
@@ -416,7 +418,12 @@ export const Utils = {
             new Bitcore_['ltc'].Address(address);
             return 'ltc';
           } catch {
-            return;
+            try {
+              new Bitcore_['blk'].Address(address);
+              return 'blk';
+            } catch {
+              return;
+            }
           }
         }
       }

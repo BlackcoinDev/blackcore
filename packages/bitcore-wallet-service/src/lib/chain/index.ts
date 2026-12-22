@@ -8,6 +8,7 @@ import { ArbChain } from './arb';
 import { ArcChain } from './arc';
 import { BaseChain } from './base';
 import { BchChain } from './bch';
+import { BlkChain } from './blk';
 import { BtcChain } from './btc';
 import { DogeChain } from './doge';
 import { EthChain } from './eth';
@@ -32,6 +33,7 @@ const chains: { [chain: string]: IChain } = {
   XRP: new XrpChain(),
   DOGE: new DogeChain(),
   LTC: new LtcChain(),
+  BLK: new BlkChain(),
   SOL: new SolChain()
 };
 
