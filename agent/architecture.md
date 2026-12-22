@@ -119,8 +119,8 @@ To keep future merges/rebases from upstream BitPay Bitcore painless:
 | `packages/bitcore-lib-blk/` | `packages/bitcore-lib/` *(not `bitcore-lib-ltc`)* | `index.js` (unique `_bitcoreBlk` versionGuard), `lib/networks.js` (`alias: 'mainnet'`/`dev`), `lib/address.js` (network check by address prefix/HRP, Taproot `toBuffer()`), `lib/privatekey.js` + `lib/hdprivatekey.js` + `lib/hdpublickey.js` (preserve explicit `regtest` network across constructors/factories/derivation/serialization; derive `HDPublicKey(xprv, network)`), `lib/crypto/hash.js` (raw LE `scrypt`), `lib/block/blockheader.js` (80B `toBuffer()`, `nFlags` wire-only preserving `BLOCK_PROOF_OF_STAKE`), `lib/block/block.js` (static + prototype `fromRaw`/`toRaw`, `vchBlockSig`), `lib/block/merkleblock.js` (invalid-node tracking on malformed proofs), `lib/transaction/transaction.js` (`nTime` for v1 read/write, `isCoinstake()`, `MAX_MONEY`, per-script dust + `IsUnspendable()`, `_hasWitnessInputs()` in `_estimateSize()`), `lib/transaction/sighashwitness.js`, `lib/script/script.js` + `lib/script/interpreter.js` (legacy parser fix, `MAX_SCRIPT_SIZE = 10000`, `OP_RETURN_STANDARD_SIZE = 223` full script size, TAPSCRIPT `OP_SUCCESSx` pre-scan), `lib/message.js`, `lib/uri.js`. |
 | `packages/crypto-wallet-core/src/{derivation,transactions,validation}/blk/index.ts`, `src/message/blk.ts` | `.../ltc/index.ts`, `src/message/btc.ts` | SLIP-0044 (`10'` mainnet / `1'` testnet & regtest) derivation, v2 tx building/signing with `100 sat/B` fee-rate coin selection (multisig/P2WSH caller-managed), address/URI validation, and `'BlackCoin Signed Message:\n'` signing for `BLK`. |
 | `packages/crypto-rpc/lib/blk/BlkRpc.ts` | `lib/btc/BtcRpc.ts` | Required `BtcRpc` subclass *(implemented & verified)*: `estimatesmartfee` is absent (`getmempoolinfo` → `minrelaytxfee` → `getnetworkinfo().relayfee`, converted to `sat/byte`), handles `coinbase` without recursing, and detects PoS coinstake in `getTransaction({ detail: true })` (`coinstake=true`, `reward`, `fee=0`, integer satoshis). |
-| `packages/bitcore-node/src/modules/blackcoin/` | `src/modules/litecoin/` | `index.ts` (registers `Libs`, `P2P`, `ChainStateProvider`, `Verification`) and `p2p.ts` (extends `BitcoinP2PWorker`, registers custom P2P commands). |
-| `packages/bitcore-node/src/providers/chain-state/blk/blk.ts` | `.../chain-state/ltc/ltc.ts` | `BLKStateProvider extends InternalStateProvider`. |
+| `packages/bitcore-node/src/modules/blackcoin/` | `src/modules/litecoin/` | *(implemented & verified)* `index.ts` (registers `Libs`, `P2P`, `ChainStateProvider`, `Verification`), `transaction.ts` (`BlackcoinTransactionModel`, `BlackcoinTransactionStorage`, `isCoinstakeTx`), `block.ts` (`BlackcoinBlock`, `BlackcoinBlockStorage`, `getBlackcoinBlockFee`), `p2p.ts` (protocol `70016`, 86B `BlackcoinHeadersMessage`, 7 per-command no-op messages, shared `configureBlackcoinP2P`, disk-format `multiThreadSync`), and `VerificationPeer.ts` (`resync()` + coinstake `NEG_FEE` filter). |
+| `packages/bitcore-node/src/providers/chain-state/blk/blk.ts` | `.../chain-state/ltc/ltc.ts` | *(implemented & verified)* `BLKStateProvider extends InternalStateProvider` (`constructor(chain = 'BLK')`, overrides `getFee()`, `getBlockFee()`, `isValid()`). |
 | `blackcore.config.json` *(separate config file)* | `bitcore-test.config.json` | Avoid editing upstream `bitcore-test.config.json` / `docker-compose.yml`; use `BITCORE_CONFIG_PATH` and a compose override file. |
 
 ### 2. Minimal 1-Line Touches in Existing Upstream Files
@@ -137,13 +137,11 @@ To keep future merges/rebases from upstream BitPay Bitcore painless:
 - **`packages/crypto-rpc`**: *(Phase 3 complete)*
   - `lib/index.ts` (maps `BLK` to `BlkRpc` in `ChainRpc`, `RpcClasses`, and `TokenClasses.BLK.native`)
   - `lib/blk/BlkRpc.ts` and `test/blk.test.ts` (verified with Docker compile/unit tests and live `blackmored` RPC)
-- **`packages/bitcore-node`**:
+- **`packages/bitcore-node`**: *(Phase 4 complete — isolated inside `src/modules/blackcoin/` & `src/providers/chain-state/blk/`)*
   - `package.json` (dependency on `@bitpay-labs/bitcore-lib-blk`)
-  - `src/modules/index.ts`: add `BLK: './blackcoin'` (optional—can also be loaded via `"module": "./blackcoin"` in config JSON)
-  - `src/modules/bitcoin/VerificationPeer.ts`: 2 backward-compatible lines (`this.blockModel.processBlock` in `resync()`; `tx.fee < 0 && !tx.coinstake` in `validateDataForBlock()`)
-  - `src/models/transaction.ts`: P2PK-safe address guard + `coinstake` field and `TxOp` type
-  - `src/types/namespaces/Bitcoin/Transaction.ts`: optional `isCoinstake?: () => boolean`
-  - `src/routes/api/fee.ts`: only if Blackcoin needs custom `estimateFee` modes or a minimum fee floor like LTC
+  - `src/modules/index.ts`: `BLK: './blackcoin'` (matches `BCH`/`DOGE`/`LTC`)
+  - `src/modules/bitcoin/VerificationPeer.ts`, `src/models/transaction.ts`, `src/types/namespaces/Bitcoin/Transaction.ts`, `src/routes/api/fee.ts`: **untouched**
+  - Unit tests: `test/unit/modules/blackcoin/blackcoin.test.ts` (15/15 passing; full `test/unit` 469 passing, 0 failing, 1 pending)
   - `scripts/*`: skip unless running those migration scripts against BLK
 - **Optional consumer apps** (leave untouched if not needed):
   - `packages/insight`: `package.json`, `custom.d.ts`, `src/utilities/{constants,helper-methods,search-helper-methods}.ts`, `src/components/currency-tile.tsx`.

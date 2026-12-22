@@ -213,6 +213,19 @@ Copy from **`packages/bitcore-lib`** (not `bitcore-lib-ltc`, so Schnorr, Taproot
 - `src/types/namespaces/Bitcoin/Transaction.ts` (1 line): add optional `isCoinstake?: () => boolean;` (or use a type guard in `modules/blackcoin/` so `strict: true` compiles).
 - *(Do **not** edit `packages/bitcore-p2p`, `src/routes/api/fee.ts`, `src/providers/chain-state/internal/`, `src/services/socket.ts`, or `src/services/event.ts`.)*
 
+### Phase 4 Status (Completed & Verified — Isolated in `modules/blackcoin/`)
+- Kept upstream `src/modules/bitcoin/VerificationPeer.ts`, `src/models/transaction.ts`, and `src/types/namespaces/Bitcoin/Transaction.ts` **completely untouched** (matching `BCH`/`DOGE`/`LTC` — only `package.json`, `package-lock.json`, and 1-line `src/modules/index.ts` are touched outside Blackcoin folders).
+- Implemented isolated Blackcoin files:
+  - `packages/bitcore-node/src/modules/blackcoin/index.ts` (registers `Libs`, `P2P`, `ChainStateProvider`, `Verification`).
+  - `packages/bitcore-node/src/modules/blackcoin/transaction.ts` (`BlackcoinTransactionModel`, `BlackcoinTransactionStorage`, `isCoinstakeTx`, `IBlkTransaction`; wraps `super.streamMintOps()` to convert non-P2PK `'false'` → `''` and wraps `super.streamTxOps()` to persist `coinstake`).
+  - `packages/bitcore-node/src/modules/blackcoin/block.ts` (`BlackcoinBlock`, `BlackcoinBlockStorage`, shared `getBlackcoinBlockFee`; overrides `processBlock()` to use `BlackcoinTransactionStorage.batchImport()` and `getBlockOp()` for PoS `reward`).
+  - `packages/bitcore-node/src/modules/blackcoin/p2p.ts` (`BLACKCOIN_PROTOCOL_VERSION = 70016`, `BLACKCOIN_NOOP_COMMANDS`, `makeNoopMessage`, `createBlackcoinHeadersMessage`, `configureBlackcoinP2P`, `BlackcoinP2PWorker` with disk-format `multiThreadSync` and `processTransaction()` using `BlackcoinTransactionStorage`).
+  - `packages/bitcore-node/src/modules/blackcoin/VerificationPeer.ts` (`BlackcoinVerificationPeer` sharing `configureBlackcoinP2P`, defaulting `blockModel = BlackcoinBlockStorage`, overriding `resync()`, and filtering coinstake `NEG_FEE` in `validateDataForBlock()` without duplicating upstream checks).
+  - `packages/bitcore-node/src/providers/chain-state/blk/blk.ts` (`BLKStateProvider` defaulting `chain = 'BLK'`, overriding `getFee()`, `getBlockFee()`, `isValid()`).
+  - `packages/bitcore-node/test/unit/modules/blackcoin/blackcoin.test.ts` (15 unit tests using real `mainnet_pos_2tx` fixture).
+- Compiled cleanly in Docker (`node:26.13.1-trixie`, TypeScript `5.9.3`, `strict: true`).
+- Unit tests in Docker: `blackcoin.test.js` (**15/15 passing**) and full `build/test/unit/**/*.test.js` (**469 passing, 0 failing, 1 pending**).
+
 ---
 
 ## Phase 5 — `regtest` End-to-End Verification

@@ -81,6 +81,7 @@
   "dependencies": {
     "@bitpay-labs/bitcore-client": "^11.11.5",
     "@bitpay-labs/bitcore-lib": "^11.11.2",
+    "@bitpay-labs/bitcore-lib-blk": "^11.12.1",
     "@bitpay-labs/bitcore-lib-cash": "^11.11.2",
     "@bitpay-labs/bitcore-lib-doge": "^11.11.2",
     "@bitpay-labs/bitcore-lib-ltc": "^11.11.2",

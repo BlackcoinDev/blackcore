@@ -12,6 +12,7 @@ export function loadModules(params: Partial<ChainNetwork> = {}) {
     BCH: './bitcoin-cash',
     DOGE: './dogecoin',
     LTC: './litecoin',
+    BLK: './blackcoin',
     XRP: './ripple',
     SOL: './solana'
   };
