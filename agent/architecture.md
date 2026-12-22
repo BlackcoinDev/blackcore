@@ -1,0 +1,401 @@
+# Blackcore Application Stack & Architecture
+
+> Analysis snapshot taken on **2026-12-22** against `/Users/blackcoindev/Development/Blackcoin/blackcore`.
+
+## Current Baseline
+
+- **Repository**: `https://github.com/BlackcoinDev/blackcore.git`
+- **Branch / Commit**: `v11` (matches `master` at `c46fe994c`), clean working tree
+- **Upstream base**: BitPay Bitcore Monorepo `11.12.1`
+- **Blackcoin customizations**: None yet. A case-insensitive search across the repository (excluding `.git`) for `blackcoin`, `blk`, and `blackcore` finds only coincidental substrings (`blk` variable in `packages/bitcore-node/src/providers/chain-state/evm/api/csp.ts`, base64 hash in `package-lock.json`).
+
+---
+
+## Monorepo & Application Stack
+
+Root [`package.json`](../package.json) defines **19 npm workspaces** (`@bitpay-labs/*`, all at version `11.12.1`). [`packages/insight`](../packages/insight/package.json) is intentionally excluded from the workspace graph and maintains its own lockfile and toolchain.
+
+| Layer | Package(s) | Role & Key Tech |
+| --- | --- | --- |
+| **Indexing & API Node** | `packages/bitcore-node` | TypeScript `5.9.3`, Express `4.22.3`, Socket.IO `4.8.1`, MongoDB driver `3.6.12`, `secp256k1` `4.0.5`, Solana/EVM SDKs. Exposes REST (`/api/:chain/:network/...`, `/web3/:chain/:network`) and WebSocket APIs. |
+| **Wallet Service (BWS)** | `packages/bitcore-wallet-service` | Multisig HD wallet coordination backend. Express `4.22.3`, Socket.IO `4.8.1`, MongoDB driver `3.5.9`, `nodemailer`/`@sendgrid/mail`, Moralis `2.25.1`. Connects to `bitcore-node` via `src/lib/blockchainexplorers/v8`. |
+| **Clients & CLI** | `packages/bitcore-wallet-client`, `packages/bitcore-client`, `packages/bitcore-cli` | SDKs and CLI consuming BWS and `bitcore-node`. |
+| **Block Explorer UI** | `packages/insight` (`10.0.11`) | Isolated React `18.1.0` + `react-scripts` `5.0.1` + `react-app-rewired` + TypeScript `4.6.3` app using Redux Toolkit, SWR, axios, `styled-components`, and `chart.js`. |
+| **Chain Libraries** | `bitcore-lib`, `bitcore-lib-cash`, `bitcore-lib-doge`, `bitcore-lib-ltc`, `bitcore-mnemonic`, `bitcore-p2p`, `bitcore-p2p-cash`, `bitcore-p2p-doge` | UTXO serialization, scripts, keys, BIP39 mnemonics, and P2P wire protocol (CJS JavaScript packages). `bitcore-p2p-doge` is marked deprecated in [`README.md`](../README.md). |
+| **Multi-chain Core & RPC** | `packages/crypto-wallet-core`, `packages/crypto-rpc` | Shared address derivation, tx building, and validation (`btc`, `bch`, `ltc`, `doge`, `eth`, `matic`, `arb`, `op`, `base`, `xrp`, `sol` via `ethers`/`web3`/`xrpl`/`@solana/kit`) plus normalized RPC client (`bitcoind-rpc`, `dogecoind-rpc`, `lightning`, Hardhat test harness in `blockchain/EVM`). |
+| **Shared Utilities** | `bitcore-build`, `bitcore-logging`, `bitcore-tss`, `bitcore-contracts` | Build helpers, logging, threshold signatures, and contracts (`bitcore-contracts` is the only ESM workspace, `"type": "module"`). |
+
+### Workspace Compile Order
+
+Root `postinstall` runs `npm run compile` across the 9 TypeScript packages in strict dependency order:
+
+1. `@bitpay-labs/bitcore-logging`
+2. `@bitpay-labs/crypto-wallet-core`
+3. `@bitpay-labs/crypto-rpc`
+4. `@bitpay-labs/bitcore-contracts`
+5. `@bitpay-labs/bitcore-wallet-service`
+6. `@bitpay-labs/bitcore-wallet-client`
+7. `@bitpay-labs/bitcore-client`
+8. `@bitpay-labs/bitcore-cli`
+9. `@bitpay-labs/bitcore-node`
+
+Insight is installed and built separately: `npm run insight:install` / `npm run insight:build`.
+
+---
+
+## `bitcore-node` Runtime Architecture
+
+```mermaid
+flowchart TD
+    Entry["src/server.ts (IPv4-first DNS)"] --> WorkerAll["src/workers/all.ts"]
+    WorkerAll --> LoadMod["src/modules/index.ts (loadModules)"]
+    LoadMod --> Primary["Primary Process: Storage, Event, P2P, Worker (or Api if --DEBUG)"]
+    LoadMod --> Child["Worker Process: Storage, Event, Api"]
+    Primary --> ChainMod["Chain Modules (bitcoin, litecoin, dogecoin, ethereum, ripple, solana, ...)"]
+    ChainMod --> Libs["Libs (bitcore-lib-* + bitcore-p2p*)"]
+    ChainMod --> P2P["P2P Worker (e.g. BitcoinP2PWorker)"]
+    ChainMod --> CSP["ChainStateProvider (e.g. InternalStateProvider)"]
+    ChainMod --> Verify["VerificationPeer"]
+    Child --> Routes["Express Routes: /api/:chain/:network & /web3/:chain/:network"]
+    Routes --> CSP
+    CSP --> Mongo[("MongoDB")]
+    P2P --> Mongo
+```
+
+- **Entry & clustering**: `packages/bitcore-node/src/server.ts` forces IPv4-first DNS resolution and invokes `FullClusteredWorker` in `src/workers/all.ts`.
+  - Primary process runs `Storage`, `Event`, `P2P`, and `Worker` (or `Api` directly when `--DEBUG true`).
+  - Worker processes run `Storage`, `Event`, and `Api`.
+  - Standalone worker entrypoints live under `src/workers/` (`api.ts`, `p2p.ts`, `pruning.ts`).
+- **Config loading**: `packages/bitcore-node/src/config.ts` reads `bitcore.config.json` (or `--config` / `BITCORE_CONFIG_PATH`), defaulting to `BTC` mainnet if `chains` is empty. Supports `TRUSTED_<CHAIN>_<NETWORK>_PEER` env overrides.
+- **Module auto-registration**: `packages/bitcore-node/src/modules/index.ts` maps default chain names (`BTC`, `ETH`, `MATIC`, `BCH`, `DOGE`, `LTC`, `XRP`, `SOL`) to module paths and supports custom `module` paths (e.g. `./moralis`, `./multiProvider`).
+- **Chain module contract** (modeled after `src/modules/litecoin/index.ts` and `src/modules/dogecoin/index.ts`):
+  1. `Libs.register(chain, libPkg, p2pPkg)`
+  2. `P2P.register(chain, network, P2PWorker)`
+  3. `ChainStateProvider.registerService(chain, network, stateProvider)`
+  4. `Verification.register(chain, network, VerificationPeer)`
+- **HTTP routes**: `src/routes/index.ts` mounts `address`, `block`, `fee`, `stats`, `tx`, `valid`, and `wallet` under `/api/:chain/:network` with alias mapping, CORS, caching, and rate limiting.
+- **MongoDB models** (`src/models/`): `block`, `transaction`, `coin`, `wallet`, `walletAddress`, `cache`, `events`, `rateLimit`, `state`, `webhook`.
+
+---
+
+## Runtime Requirements vs. Local Environment
+
+| Tool | Repo Requirement | Local Machine (2026-12-22) | Status |
+| --- | --- | --- | --- |
+| **Node.js** | `>=24.22.3 <27` (`.nvmrc`: `26.13.1`) | `v26.15.1` | Satisfies semver range (patch differs from `.nvmrc`) |
+| **npm** | `11.20.0` exact (`devEngines.onFail: "error"`) | `12.2.3` | Will block `npm install` / `ci` / `run` unless switched or overridden |
+| **Docker** | Used by Compose stack, `ci.sh`, and tests | `29.10.2` | Installed |
+| **MongoDB** | `mongo:3.6.23` (default port `27017`) | `mongod` not found | Run via Docker or install separately |
+| **Node managers** | [`SETUP.md`](../SETUP.md) recommends `nvm`/`fnm`/`n` | None found | Not installed |
+| **Dependencies** | Root + `packages/insight` `node_modules` | Neither present | Fresh checkout; nothing installed |
+
+---
+
+## Notable Stack Risks & Quirks
+
+- **EOL MongoDB stack**: [`docker-compose.yml`](../docker-compose.yml) uses `mongo:3.6.23-jessie`, [`docker-compose.test.base.yml`](../docker-compose.test.base.yml) uses `mongo:3.6.23`, and Node drivers are pinned to `mongodb@3.6.12` (`bitcore-node`) and `mongodb@3.5.9` (`bitcore-wallet-service`).
+- **Hardcoded Insight API & older toolchain**: `packages/insight/src/utilities/constants.ts` hardcodes `SUPPORTED_CURRENCIES = ['BTC', 'BCH', 'ETH', 'DOGE', 'LTC']`, `API_ROOT = 'https://api.bitcore.io/api'`, and `API_ROOT_ETH = 'https://api-eth.bitcore.io/api'`. Insight still runs CRA 5 (`react-scripts` `5.0.1`) and TypeScript `4.6.3`.
+- **Deprecated HTTP dependency**: Both `bitcore-node` and `bitcore-wallet-service` depend on `request@2.88.2`.
+- **Connection URL bug**: `packages/bitcore-node/src/services/storage.ts:39` appends `?readPreference=${dbReadPreference}` instead of `&readPreference=${dbReadPreference}` after existing query parameters (`?socketTimeoutMS=...&noDelay=true`).
+- **Lockfile / `allowScripts` limitation**: As documented in [`SETUP.md`](../SETUP.md), the root lockfile omits registry `resolved` URLs, which prevents version-pinned `npm approve-scripts` entries.
+- **Test Compose stack**: [`docker-compose.test.base.yml`](../docker-compose.test.base.yml) runs `mongo:3.6.23`, `ruimarinho/bitcoin-core:24`, `chainstack/erigon:2.60.8`, `ethereum/client-go:v1.16.7`, and a local `rippled` build. [`Dockerfile`](../Dockerfile) builds on `node:26.13.1-trixie` with headless Chrome and `npm@11.20.0`. No Blackcoin daemon service is configured yet.
+
+---
+
+## Where Blackcoin (`BLK`) Integrates (Upstream-Mergeable Strategy)
+
+To keep future merges/rebases from upstream BitPay Bitcore painless:
+
+- **Put ~95% of Blackcoin logic into new, BLK-only packages and directories** (do not fork `bitcore-lib`, `bitcore-p2p`, `modules/bitcoin/`, or `providers/chain-state/internal/` in place).
+- **Keep edits to existing upstream files to minimal 1-line registry/config entries.**
+- **Do not bulk-rename `bitcore` / `@bitpay-labs/*` to `blackcore`** across upstream files.
+- **Target Blackcoin daemon repo**: `blackcoin-more-284`.
+
+### 1. New (Isolated) Packages & Directories
+
+| Location | Mirroring | Purpose |
+| --- | --- | --- |
+| `packages/bitcore-lib-blk/` | `packages/bitcore-lib-ltc/` | `lib/networks.js`, `lib/block/blockheader.js`, `lib/block/block.js`, `lib/transaction/transaction.js`, `lib/uri.js`. |
+| `packages/crypto-wallet-core/src/{derivation,transactions,validation}/blk/index.ts` | `.../ltc/index.ts` | BIP44/BIP84 derivation, tx building/signing, and address/URI validation for `BLK`. |
+| `packages/crypto-rpc/lib/blk/` *(only if needed)* | `lib/btc/BtcRpc.ts` | Subclass/wrap `BtcRpc` only where Blackmore RPC diverges; otherwise reuse `BtcRpc`. |
+| `packages/bitcore-node/src/modules/blackcoin/` | `src/modules/litecoin/` | `index.ts` (registers `Libs`, `P2P`, `ChainStateProvider`, `Verification`) and `p2p.ts` (extends `BitcoinP2PWorker`, registers custom P2P commands). |
+| `packages/bitcore-node/src/providers/chain-state/blk/blk.ts` | `.../chain-state/ltc/ltc.ts` | `BLKStateProvider extends InternalStateProvider`. |
+| `blackcore.config.json` *(separate config file)* | `bitcore-test.config.json` | Avoid editing upstream `bitcore-test.config.json` / `docker-compose.yml`; use `BITCORE_CONFIG_PATH` and a compose override file. |
+
+### 2. Minimal 1-Line Touches in Existing Upstream Files
+
+- **Root**:
+  - `package.json`: add `"packages/bitcore-lib-blk"` to `workspaces`.
+  - `docker-compose.test.local.yml`: add `node_modules_bitcore_lib_blk` volume only if using the local Docker test runner.
+- **`packages/crypto-wallet-core`**:
+  - `package.json` (dependency on `@bitpay-labs/bitcore-lib-blk`)
+  - `src/constants/chains.ts`, `src/constants/units.ts`
+  - `src/derivation/index.ts`, `src/derivation/paths.ts`
+  - `src/transactions/index.ts`, `src/validation/index.ts`, `src/message/index.ts`, `src/index.ts`
+  - Tests: `test/address.test.ts`, `test/transactions.test.ts`, `test/validation.test.ts`
+- **`packages/crypto-rpc`**:
+  - `lib/index.ts` (map `BLK` to `BtcRpc` or `BlkRpc`)
+  - New `test/blk.test.ts`
+- **`packages/bitcore-node`**:
+  - `package.json` (dependency on `@bitpay-labs/bitcore-lib-blk`)
+  - `src/modules/index.ts`: add `BLK: './blackcoin'` (optional—can also be loaded via `"module": "./blackcoin"` in config JSON)
+  - `src/routes/api/fee.ts`: only if Blackcoin needs custom `estimateFee` modes or a minimum fee floor like LTC
+  - `scripts/*`: skip unless running those migration scripts against BLK
+- **Optional consumer apps** (leave untouched if not needed):
+  - `packages/insight`: `package.json`, `custom.d.ts`, `src/utilities/{constants,helper-methods,search-helper-methods}.ts`, `src/components/currency-tile.tsx`.
+  - `packages/bitcore-wallet-service`, `bitcore-wallet-client`, `bitcore-cli`: only touch if BitPay-style multisig BWS wallets are required (these contain the bulk of remaining `LTC` references).
+
+### 3. Verified `blackcoin-more-284` Protocol & Wire Divergences
+
+| Area | `blackcoin-more-284` Source | Behavior | Where to Implement |
+| --- | --- | --- | --- |
+| **Network params** | `src/kernel/chainparams.cpp` | Networks in scope: **`regtest`**, **`testnet`**, **`mainnet`** (`livenet`) only — no `testnet4`/signet/testnet3/testnet5. Ports: `35714` / `25714` / `15714` (RPC: `35715` / `25715` / `15715`). Magic bytes: `70352206` / `cdf2c0ef` / `70352205`. Base58 main: `PUBKEY=25`, `SCRIPT=85`, `SECRET=153`; test/regtest: `111`/`196`/`239`. Bech32 HRPs: `blrt` / `tblk` / `blk`. | `bitcore-lib-blk/lib/networks.js` |
+| **Block header hash** | `src/primitives/block.cpp:14-26` | `GetHash()` uses double-SHA256 when `nVersion > 6`, otherwise `scrypt_1024_1_1_256`. | `bitcore-lib-blk/lib/block/blockheader.js` |
+| **Header `nFlags`** | `src/primitives/block.h:40-43`, `src/netmessagemaker.h:18`, `src/net_processing.cpp:4104` | `SER_POSMARKER` is enabled on all P2P messages (in and out). `uint32_t nFlags` is serialized on the wire after `nNonce`, and omitted under `SER_GETHASH`. | `bitcore-lib-blk/lib/block/blockheader.js` (and `Block`) |
+| **Block signature** | `src/primitives/block.h:103-106` | `CBlock` appends `vchBlockSig` after `vtx` on the wire. | `bitcore-lib-blk/lib/block/block.js` |
+| **Transaction `nTime`** | `src/primitives/transaction.h:233-237, 279-280` | When `int32_t(version) < 2`, `uint32_t nTime` is serialized immediately after `version`. | `bitcore-lib-blk/lib/transaction/transaction.js` |
+| **Protocol version** | `src/node/protocol_version.h:12-18`, `src/net_processing.cpp:4149-4154` | `PROTOCOL_VERSION = 70016`, `MIN_PEER_PROTO_VERSION = 70016`. Peers below `70016` are disconnected. Do **not** copy LTC's `70011` cap (`bitcore-p2p` defaults to `70001` in `builder.js:22`). | `modules/blackcoin/p2p.ts` |
+
+### 4. P2P Audit: Why Custom P2P Handling Is Required (Without Forking `bitcore-p2p`)
+
+1. **`headers` message is 86 bytes/entry (not 81)**:
+   - `net_processing.cpp:4900-4922` responds to `getheaders` with `std::vector<CBlock> vHeaders` serialized under `SER_NETWORK | SER_POSMARKER`.
+   - Each entry is: `80`B header + `4`B `nFlags` + `1`B `vtx` count (`0x00`) + `1`B `vchBlockSig` length (`0x00`).
+   - Vanilla `packages/bitcore-p2p/lib/messages/commands/headers.js:40-46` only reads the header + 1 byte `txn_count === 0` + `utils.checkFinished(parser)`, so it fails on the first `headers` response.
+   - `block` messages do **not** need a custom command: `commands/block.js:28-41` delegates directly to `this.Block.fromRaw`/`fromBuffer` and `toRaw`/`toBuffer`.
+2. **6 unsupported P2P commands trigger silent disconnect**:
+   - At protocol version `70016`, `blackcoin-more-284` sends `wtxidrelay` (`net_processing.cpp:4199`), `sendaddrv2` (`:4208`), `sendcmpct` (`:1622`, `:1629`, `:4358`), `addrv2` (`:6159`), `sendheaders` (`:6186`), and `feefilter` (`:6217`).
+   - None exist in `packages/bitcore-p2p/lib/messages/builder.js:40-62`.
+   - Unknown commands throw in `messages/index.js:100-105`, and `peer.js:171-176` catches all errors and silently calls `self.disconnect()` with no log output.
+3. **Vanilla-friendly fix using `this.messages.add(...)`**:
+   - Inside `packages/bitcore-node/src/modules/blackcoin/p2p.ts`, pass `protocolVersion: 70016` (keep `70016`; older `70012` is disconnected by `MIN_PEER_PROTO_VERSION = 70016`), `Block`, `BlockHeader`, and `Transaction` from `bitcore-lib-blk` into `new this.bitcoreP2p.Messages(...)`.
+   - **Pass the `Network` object, not a string name**, to **both** `Messages` and `Pool`:
+     - `const blkNetwork = this.bitcoreLib.Networks.get(this.network);`
+     - `packages/bitcore-p2p/lib/pool.js:54-62` and `peer.js:61-74` resolve string names against **Bitcoin's** `Networks` (defaulting to port `8333` / BTC magic). Passing the `Network` instance (`constructor.name === 'Network'`) skips that lookup and preserves Blackcoin's port, DNS seeds, and magic bytes.
+     - `Message.toBuffer()` (`messages/message.js:35`) uses `options.network.networkMagic`.
+   - Call `this.messages.add(...)` (`packages/bitcore-p2p/lib/messages/index.js:107-110`) to:
+     - Override `'headers'` with `BlackcoinHeadersMessage` (parses `nFlags` + `vtx` `0x00` + `vchBlockSig` `0x00`).
+     - Register minimal no-op `Message` handlers for `wtxidrelay`, `sendaddrv2`, `sendcmpct`, `addrv2`, `sendheaders`, and `feefilter`.
+   - *(Note: `Pool.PeerEvents` in `pool.js:117-120` does not re-emit these 6 commands, which is fine since they are no-ops to prevent silent disconnects.)*
+   - This avoids both modifying `packages/bitcore-p2p` and maintaining a separate `packages/bitcore-p2p-blk` package.
+
+### 5. PoS / Coinstake & Block Format Audit (`bitcore-node`)
+
+#### Findings
+
+| Area | Source | Impact on Blackcoin PoS |
+| --- | --- | --- |
+| **CRITICAL: Dual block binary formats** | `src/modules/bitcoin/syncWorker.ts:59-64` vs. `blackcoin-more-284/src/netmessagemaker.h:18` & `src/rpc/blockchain.cpp:805-813` | RPC `getblock [hash, 0]` returns disk format (`SER_NETWORK`, **no** `nFlags`), while P2P `block` messages use `SER_NETWORK \| SER_POSMARKER` (**with** 4-byte `nFlags`). Feeding both into the same `new Block(buf)` causes a 4-byte offset error on one sync path. |
+| **Negative `tx.fee` on coinstake** | `src/models/transaction.ts:354-361` | PoS `vtx[1]` (`IsCoinStake()`) mints stake reward + fees (`outputAmount > inputAmount`), so `fee = totalInputs - outputAmount` is **negative** on every PoS block. |
+| **False `NEG_FEE` errors** | `src/modules/bitcoin/VerificationPeer.ts:272-280` | `if (tx.fee < 0)` flags `{ type: 'NEG_FEE', err: true }` on every PoS block. |
+| **`block.reward` always `0` on PoS blocks** | `src/models/block.ts:138` | Reads `block.transactions[0].outputAmount`. In PoS blocks, `vtx[0]` is a dummy empty coinbase (`0`); the real reward is minted in `vtx[1]` (coinstake). |
+| **Corrupted `getBlockFee()` (both copies)** | `src/models/block.ts:242-259` & `src/providers/chain-state/internal/internal.ts:716-742` | Only skips `if (tx.coinbase) continue;`. Including coinstake's negative `fee` makes `feeTotal`, `mean`, `median`, and `mode` negative. A 2-tx PoS block (coinbase + coinstake only) bypasses `transactions.length <= 1` and reports pure negative reward as fee. Guard `feeRates.length === 0` to avoid `NaN` from `0 / 0`. |
+| **Empty coinstake `vout[0]` address** | `src/models/transaction.ts:505-514` & `packages/bitcore-lib/lib/script/script.js:1192-1199` | `IsCoinStake()` requires `vout[0].IsEmpty()` (`blackcoin-more-284/src/primitives/transaction.h:382-386`). `output.script.toAddress(network)` returns `false`, so `.toString(true)` writes literal `"false"` as `address` on every coinstake `vout[0]` coin. (P2PK outputs in `vout[1+]` are already handled at lines `507-513`.) |
+| **No `coinstake` flag in MongoDB** | `src/models/transaction.ts:95, 374` | `TxOp` only stores `coinbase: boolean`. Without knowing which tx is `coinstake`, `getBlockFee()` and `VerificationPeer` cannot cleanly distinguish PoS mints from bad negative-fee txs when reading from MongoDB. |
+
+#### Already PoS-Safe
+
+- `streamSpendOps` (`src/models/transaction.ts:574`): skips only `tx.isCoinbase()`, so coinstake staked inputs are properly marked spent.
+- `UtxoMultiThreadSync` (`src/modules/bitcoin/sync.ts`): no coinbase/coinstake assumptions; only manages height queues and delegates to `callbacks.deserializeBlock` / `callbacks.processBlock`.
+- `VerificationPeer` deepScan (`src/modules/bitcoin/VerificationPeer.ts:225-227`): `p2pBlock.transactions.slice(1)` skips only `vtx[0]`, so coinstake inputs are verified.
+- P2PK output address extraction (`src/models/transaction.ts:507-513`).
+- Wallet tx fee transform (`src/providers/chain-state/internal/transforms.ts:120`): checks `if (transaction.fee > 0)`, so negative coinstake fees do not emit bogus `'fee'` rows.
+
+#### Vanilla-Friendly Fixes
+
+1. **`packages/bitcore-lib-blk/`**:
+   - Add `tx.isCoinstake()` matching `blackcoin-more-284`: `vin.length > 0 && !vin[0].isNull() && vout.length >= 2 && vout[0].satoshis === 0 && vout[0].script.chunks.length === 0`.
+   - Expose two explicit `Block` deserializers matching `bitcore-p2p`'s `commands/block.js:29-33` (which prefers `fromRaw`):
+     - `Block.fromBuffer(buf)` — **disk format** (no `nFlags`), matching RPC `getblock [hash, 0]`.
+     - `Block.fromRaw(buf)` — **wire format** (with `nFlags` under `SER_POSMARKER`), matching P2P `block` messages.
+   - Align `toRaw` vs. `toBuffer` so `block.toBuffer().length` reflects the intended serialized block size.
+2. **`packages/bitcore-node/src/modules/blackcoin/`** (isolated files):
+   - `p2p.ts`: override `multiThreadSync` callback `deserializeBlock` to call `Block.fromBuffer(...)` (disk format), while P2P uses `Block.fromRaw(...)` (wire format).
+   - `VerificationPeer.ts`: subclass Bitcoin's `VerificationPeer` to allow `tx.fee < 0` for coinstake transactions.
+   - `block.ts` (`BlackcoinBlock extends BitcoinBlock`, injected via `blockModel` constructor arg): compute PoS `reward` from `coinstake.outputAmount - coinstakeInputTotal`, and override `getBlockFee()` to skip both `coinbase` and `coinstake` (with a `feeRates.length === 0` guard).
+3. **`packages/bitcore-node/src/providers/chain-state/blk/blk.ts`** (isolated file):
+   - Override `getBlockFee()` to skip both `coinbase` and `coinstake` (with a `feeRates.length === 0` guard).
+4. **Minimal upstream touch in `src/models/transaction.ts`**:
+   - Guard `address` when `output.script.toAddress(network)` returns `false` (keep `""` instead of literal `"false"`).
+   - Optionally persist `coinstake: typeof tx.isCoinstake === 'function' ? tx.isCoinstake() : false` (`false`/absent for all other chains).
+
+### 6. `bitcore-lib` vs. `bitcore-lib-ltc` vs. `blackcoin-more-284` Primitives Audit
+
+**Base `bitcore-lib-blk` on `bitcore-lib`, not `bitcore-lib-ltc`:**
+- `bitcore-lib-ltc` is missing 5 modules present in `bitcore-lib` and supported by `blackcoin-more-284`: `lib/crypto/schnorr.js`, `lib/crypto/taggedhash.js`, `lib/transaction/input/taproot.js`, `lib/transaction/sighashschnorr.js`, and `lib/message.js`.
+- All `bitcore-lib-ltc` adds for PoW hashing is `scryptsy: "2.1.0"` and `Hash.scrypt` (`packages/bitcore-lib-ltc/lib/crypto/hash.js:88-92`).
+- **Byte-order trap**: `bitcore-lib-ltc`'s `Hash.scrypt` returns `BufferUtil.reverse(Scrypt(...))` (big-endian), whereas `BlockHeader._getHash()` expects **little-endian** (the `hash`/`id` getter reverses it). Un-reverse it or call `Scrypt(buf, buf, 1024, 1, 1, 32)` directly.
+
+| Area | `blackcoin-more-284` Behavior | Required in `bitcore-lib-blk` |
+| --- | --- | --- |
+| **Header hash** | `src/primitives/block.cpp:14-26`: double-SHA256 if `nVersion > 6`, else `scrypt_1024_1_1_256`. | Add `scryptsy: "2.1.0"`. Compute `sha256sha256(header80)` for `version > 6`, else raw little-endian `scrypt(header80, 1024, 1, 1, 32)`. |
+| **`nFlags` (wire-only)** | `src/primitives/block.h:40-43`: 4-byte `uint32_t` serialized only under `SER_POSMARKER`, omitted under `SER_GETHASH` and disk format. | `Block.fromBuffer(buf)` (disk, no `nFlags`) and `Block.fromRaw(buf)` (wire, with `nFlags`). Exclude `nFlags` from `_getHash()`. |
+| **`vchBlockSig`** | `src/primitives/block.h:103-106`: varlen bytes appended after `vtx`. | Read/write `vchBlockSig` after `vtx` in both disk and wire formats. |
+| **`getDifficulty()`** | `src/rpc/blockchain.cpp:80-92`: identical to LTC (`0x0000ffff / (bits & 0x00ffffff)`, shift relative to `29`). | Reuse LTC's `getDifficulty()` formula. |
+| **`tx.CURRENT_VERSION`** | `src/primitives/transaction.h:319`: `2` (matches `bitcore-lib`). | Keep `CURRENT_VERSION = 2`. New v2 txs carry no `nTime`. |
+| **`tx.nTime` (`version < 2`)** | `src/primitives/transaction.h:233-237` and `src/script/interpreter.cpp:1334-1337, 1611-1614`: `uint32_t nTime` after `version` when `int32_t(version) < 2`, including legacy and BIP143 SegWit v0 sighash. | Read/write `nTime` when `(version \| 0) < 2` in `Transaction`, `sighash.js`, and `sighashwitness.js`. |
+| **Coinstake** | `src/primitives/transaction.h:382-386`: `vin.size() > 0 && !vin[0].prevout.IsNull() && vout.size() >= 2 && vout[0].IsEmpty()`. | Add `Transaction.prototype.isCoinstake()`. |
+| **`MAX_MONEY`** | `src/consensus/amount.h:27`: `INT64_MAX` (no 21M cap). | Relax any 21M cap validation in `Transaction`. |
+| **Taproot (BIP341/342)** | Supported (`WITNESS_V1_TAPROOT`, `SCRIPT_VERIFY_TAPROOT`, `SignatureHashSchnorr` at `interpreter.cpp:1490`). | Inherited from `bitcore-lib`. |
+| **P2MR / BIP360** | Not yet in `blackcoin-more-284/src/script/solver.cpp` (`solver.cpp:165` stops at witness v1) or `bitcore-lib`. | None needed yet. |
+| **Message magic** | `src/common/signmessage.cpp:24`: `'BlackCoin Signed Message:\n'` (capital `C`). | Replace `'Bitcoin Signed Message:\n'` in `lib/message.js`. |
+| **URI scheme** | — | Use `blackcoin:` in `lib/uri.js`. |
+| **Maturity (bonus note)** | `src/kernel/chainparams.cpp`: `nCoinbaseMaturity = 500` (mainnet), `10` (testnet/regtest). | Audit against `bitcore-node` maturity assumptions in layer #3. |
+
+#### Verified Network Parameters (`src/kernel/chainparams.cpp`, `src/chainparamsbase.cpp`)
+
+Only three networks are in scope (rollout order: **`regtest` → `testnet` → `mainnet`**). Do **not** add `testnet3`, `testnet4`, `testnet5`, or `signet`.
+
+| Field | `regtest` | `testnet` | `livenet` (`mainnet`) |
+| --- | --- | --- | --- |
+| **P2P port** | `35714` | `25714` | `15714` |
+| **RPC port** | `35715` | `25715` | `15715` |
+| **Magic bytes** | `0x70352206` | `0xcdf2c0ef` | `0x70352205` |
+| **Base58 `pubkeyhash`** | `111` (`0x6f`) | `111` (`0x6f`) | `25` (`0x19`) |
+| **Base58 `scripthash`** | `196` (`0xc4`) | `196` (`0xc4`) | `85` (`0x55`) |
+| **Base58 `privatekey`** | `239` (`0xef`) | `239` (`0xef`) | `153` (`0x99`) |
+| **`bech32prefix`** | `'blrt'` | `'tblk'` | `'blk'` |
+| **`xpubkey` / `xprivkey`** | `0x0488b21e` / `0x0488ade4` | `0x043587cf` / `0x04358394` | `0x0488b21e` / `0x0488ade4` |
+| **Genesis hash** | `0000724595fb3b9609d441cbfb9577615c292abf07d996d3edabc48de843642d` | `0000724595fb3b9609d441cbfb9577615c292abf07d996d3edabc48de843642d` | `000001faef25dec4fbcf906e6242621df2c183bf232f263d0ba5b101911e4563` |
+| **DNS seeds** | `[]` | `dnsseed.blackcoin.nl`, `dnsseed2.blackcoin.nl`, `electrum1.blackcoin.nl`, `electrum2.blackcoin.nl` | same 4 |
+
+### 7. `crypto-rpc` & `bitcore-node/src/rpc.ts` vs. `blackcoin-more-284` RPC Audit
+
+`blackcore` has **two separate UTXO RPC clients**:
+1. `packages/bitcore-node/src/rpc.ts` — used at runtime by `bitcore-node` (`InternalStateProvider`, `PruningService`), alongside direct HTTP in `syncWorker.ts`. (`bitcore-node` does **not** use `crypto-rpc` for UTXO chains.)
+2. `packages/crypto-rpc/lib/btc/BtcRpc.ts` — used by standalone/external consumers (e.g., `LtcRpc` is a 16-line subclass of `BtcRpc`).
+
+#### Critical Finding: Zero Fee-Estimation RPCs in `blackcoin-more-284`
+
+- `blackcoin-more-284/src/rpc/fees.cpp:30-32` has an empty `RegisterFeeRPCCommands(CRPCTable& t) {}` — neither `estimatesmartfee` nor `estimatefee` exists anywhere in `src/rpc/` or `src/wallet/rpc/`.
+- Both `InternalStateProvider.getFee()` (`internal.ts:516`) and `BtcRpc.estimateFee()` (`BtcRpc.ts:245`) will fail with RPC `-32601 Method not found` unless overridden.
+- Available fee sources in `blackcoin-more-284`:
+  - `getnetworkinfo` → `relayfee` (`BLK/kvB`, `src/rpc/net.cpp:651`)
+  - `getmempoolinfo` → `mempoolminfee` & `minrelaytxfee` (`BLK/kvB`, `src/rpc/mempool.cpp:682-702`)
+
+#### RPC Compatibility Matrix
+
+| RPC Method | Caller | Exists in `blackcoin-more-284`? | Notes |
+| --- | --- | --- | --- |
+| `estimatesmartfee` | `internal.ts:516`, `BtcRpc.ts:245` | **No** | Must override `getFee()` / `estimateFee()`. |
+| `estimatefee` | `rpc.ts:121` (BCH only) | **No** | N/A if `BLKStateProvider` overrides `getFee()`. |
+| `getaddressesbyaccount` | `rpc.ts:109` (unused) | **No** | Removed legacy RPC; not called in `bitcore-node`. |
+| `getblock` | `rpc.ts:81`, `syncWorker.ts:62`, `BtcRpc.ts:328` | **Yes** | Verbosity `0` returns disk format (no `nFlags`), unlike P2P `block`. |
+| `getblockcount` | `pruning.ts:303`, `rpc.ts:77` | **Yes** | `rpc.ts:38` uses truthy `if (res.body.result)`, treating `0` as an error. |
+| `getblockhash` / `getbestblockhash` / `getchaintips` | `rpc.ts`, `BtcRpc` | **Yes** | Matches Bitcoin Core. |
+| `getrawtransaction` | `pruning.ts:163`, `BtcRpc.ts:309` | **Yes** | Verbosity `0`/`1`/`2` supported (`src/rpc/rawtransaction.cpp:261-277`). |
+| `sendrawtransaction` | `internal.ts:528`, `BtcRpc.ts:320` | **Yes** | `maxfeerate` in `BLK/kvB` (rejects `> 1 BLK/kvB`, `src/rpc/mempool.cpp:49-51`). |
+| `decodescript` / `validateaddress` / `gettxout` | `rpc.ts`, `BtcRpc` | **Yes** | Matches Bitcoin Core. |
+| `getblockchaininfo` / `getnetworkinfo` / `getmempoolinfo` | `BtcRpc`, fee fallback | **Yes** | Use `mempoolminfee` / `relayfee` for fee estimates. |
+| `listtransactions` / `sendmany` / `signrawtransactionwithkey` / `walletpassphrase` / `walletlock` | `BtcRpc` wallet helpers | **Yes** | `walletpassphrase` adds optional 3rd param `stakingonly` (`client.cpp:73`). |
+
+#### Subtle Quirks & Vanilla-Friendly Fixes
+
+- **`bitcore-node/src/rpc.ts:38`**: truthy `else if (res.body.result)` mishandles `0`, `false`, or `""` (e.g., `getblockcount` at genesis height `0`).
+- **`BtcRpc.ts:279-284` (`getTransaction({ detail: true })`)**: computes `tx.fee = totalInputValue - totalOutputValue` without checking coinstake (returns negative `fee` on PoS coinstakes).
+- **No `feeModes` edit needed**: skip adding `BLK` to `src/routes/api/fee.ts` (no `CONSERVATIVE`/`ECONOMICAL` modes exist in `blackcoin-more-284`).
+- **Isolated implementations**:
+  - `packages/bitcore-node/src/providers/chain-state/blk/blk.ts`: override `getFee()` to read `getmempoolinfo` (`mempoolminfee` / `minrelaytxfee`) or `getnetworkinfo` (`relayfee`), cached with `CacheStorage.getGlobalAndRefresh`, returning `{ feerate, blocks: target }`.
+  - `packages/crypto-rpc/lib/blk/BlkRpc.ts` + 1 line in `lib/index.ts`: subclass `BtcRpc` (mirroring `LtcRpc`) and override `estimateFee()` to derive sat/byte from `getmempoolinfo` / `getnetworkinfo`.
+
+### 8. Remaining `bitcore-node` Paths Audit (`internal.ts`, `routes/api/*`, `services/*`)
+
+| Area | Source | Status / Impact for Blackcoin (`BLK`) |
+| --- | --- | --- |
+| **Maturity NOT enforced** | `src/models/coin.ts:68-96`, `internal.ts:496-506` | `CoinStorage.getBalance()` counts all unspent coins with `mintHeight >= 0` as `confirmed`. `streamWalletUtxos()` returns `confirmations` and `coinbase`, leaving maturity checks to clients. Because `blackcoin-more-284` enforces `nCoinbaseMaturity = 500` on mainnet (`10` on testnet/regtest), wallets must treat **both** `coinbase` and `coinstake` coins with `< 500` confirmations as immature—making it worthwhile to persist `coinstake` on coins/txs. |
+| **`/valid/:input` misses `blackcoin:`** | `internal.ts:692-695` | `extractAddress()` only strips `/^(bitcoincash:\|bchtest:\|bitcoin:)/i`. Override `isValid()` in `BLKStateProvider` to strip `blackcoin:`. |
+| **`Validation.validateAddress()` coupling** | `internal.ts:685`, `src/routes/api/wallet.ts:111` | Both `/valid/:input` and `POST /wallet/:pubKey` require `@bitpay-labs/crypto-wallet-core`'s `src/validation/blk/index.ts`. |
+| **`PruningService` omits `protocol`** | `src/services/pruning.ts:105` | `new RPC(username, password, host, port)` drops `config.rpc.protocol` (breaks HTTPS RPC in pruning). Otherwise compatible (`getTransaction` handles `-5`, `getBlockHeight`). |
+| **Low-impact upstream quirks** | `internal.ts:500, 535`, `src/routes/api/tx.ts:138, 172` | `if (c.mintHeight && c.mintHeight >= 0)` treats height `0` as falsy; `getCoinsForTx()` omits `{ chain, network }` in `findOne({ txid })`; `tx.ts` sets a 1-month cache header once `tip.height - tx.blockHeight > 100`. |
+
+- **Already chain-agnostic (zero edits needed)**: `src/routes/api/{address,block,stats,tx,valid,wallet}.ts` (`tx.ts` only special-cases `SOL`), `src/services/socket.ts`, `src/services/event.ts`, and core `InternalStateProvider` queries.
+- **Keep `internal.ts`, `routes/api/*`, and `services/*` vanilla**: override just **3 methods** in `BLKStateProvider` (`packages/bitcore-node/src/providers/chain-state/blk/blk.ts`):
+  1. `getFee()` — call `getmempoolinfo` / `getnetworkinfo`.
+  2. `getBlockFee()` — skip both `coinbase` and `coinstake` + guard `feeRates.length === 0`.
+  3. `isValid()` — strip `blackcoin:` before calling `Validation.validateAddress()`.
+
+### 9. `crypto-wallet-core` Audit
+
+The cleanest layer in the monorepo — small wrappers plus 1-line registry entries.
+
+#### Two Important Deviations from Copying `LTC` Blindly
+
+1. **Derivation path (`src/derivation/paths.ts`)**: `LTC` uses `default: "m/44'/2'/"`, whereas `blackcoin-more-284/src/wallet/walletutil.cpp:84` derives mainnet at **`10'` (SLIP-0044)** and testnet/regtest at **`1'`**. Mirror `BTC`/`BCH`:
+   ```ts
+   BLK: {
+     mainnet: "m/44'/10'/",
+     livenet: "m/44'/10'/",
+     default: "m/44'/1'/"
+   }
+   ```
+2. **Signed-message magic (`src/message/index.ts:8-12`)**: `btc`, `bch`, `doge`, and `ltc` all share `BtcMessage`. Do **not** map `blk: new BtcMessage()` — add `src/message/blk/index.ts` using `BitcoreLibBlk.Message` (`'BlackCoin Signed Message:\n'`).
+
+#### New Isolated Files
+- `src/derivation/blk/index.ts` — extends `AbstractBitcoreLibDeriver` with `bitcoreLib = BitcoreLibBlk`.
+- `src/transactions/blk/index.ts` — extends `BTCTxProvider` with `lib = BitcoreLibBlk` (review default fee vs. Blackcoin `minrelaytxfee`; v2 txs carry no `nTime`).
+- `src/validation/blk/index.ts` — implements `IValidation` using `BitcoreLibBlk.Address` and `BitcoreLibBlk.URI` (required by `bitcore-node`'s `/valid/:input` and `POST /wallet/:pubKey`).
+- `src/message/blk/index.ts` — uses `BitcoreLibBlk.Message`.
+
+#### Minimal 1-Line Edits
+- `package.json` (`@bitpay-labs/bitcore-lib-blk`), `src/index.ts` (export `BitcoreLibBlk`)
+- `src/constants/chains.ts:2` (add `'blk'` to `UTXO_CHAINS` — auto-populates `CHAINS` & `MULTISIG_CHAINS`)
+- `src/constants/units.ts` (`blk`: `toSatoshis: 100000000`, `full: 8/8`, `short: 6/2`)
+- `src/derivation/paths.ts`, `src/derivation/index.ts`, `src/transactions/index.ts`, `src/validation/index.ts`, `src/message/index.ts`
+- Tests: `test/address.test.ts`, `test/transactions.test.ts`, `test/validation.test.ts`
+
+### 10. `packages/insight` Explorer UI Audit (Optional)
+
+Insight is already isolated outside the root workspace graph with its own lockfile and toolchain (`react@18.1.0`, `react-scripts@5.0.1`, `typescript@4.6.3`).
+
+#### Hardcoded External BitPay Endpoints (No `REACT_APP_*` Env Vars)
+- `src/utilities/constants.ts:2-3`: `API_ROOT = 'https://api.bitcore.io/api'`, `API_ROOT_ETH = 'https://api-eth.bitcore.io/api'` — replace with `process.env.REACT_APP_API_ROOT`.
+- `src/components/currency-tile.tsx:130`: `https://bws.bitpay.com/bws/api/v3/fiatrates/${currency.toLowerCase()}` — also line `139` does `priceDetails?.filter(...)[0].rate`, which throws if empty (use `[0]?.rate`).
+- `src/components/currency-tile.tsx:133`: `https://bitpay.com/currencies/prices?currencyPairs=["${currency}:USD"]` — no BLK price data.
+- `src/components/currency-tile.tsx:203`: `https://bitpay.com/img/icon/currencies/${currency}.svg` — 404s for `BLK`; supply a local SVG.
+
+#### PoS / Coinstake UI Quirks
+- `src/components/transaction-summary.tsx:13-16`: guards `fee >= 0` for `Fee Rate`, but unconditionally renders `Fee: ${fee} sats` on line `16` (negative on coinstakes).
+- `src/utilities/helper-methods.ts:112` (`getFee`): only checks `tx.isCoinBase` (negative on coinstakes).
+- `src/components/transaction-details.tsx:322`: already guards `{!coinbase && fee > 0 && ...}`.
+- `src/utilities/helper-methods.ts:115-118` (`getAddress`): already converts literal `'false'` to `'Unparsed address'`.
+- `src/components/currency-tile.tsx:229`: displays `"Mined"` label (cosmetic for PoS).
+
+#### Minimal `BLK` Wiring
+- `package.json` & `custom.d.ts`: add `@bitpay-labs/bitcore-lib-blk` (use `file:../bitcore-lib-blk` or publish it, since Insight pins published npm versions rather than root workspaces) and update `packages/insight/package-lock.json`.
+- `src/utilities/constants.ts`: add `'BLK'` to `SUPPORTED_CURRENCIES` and `colorCodes`.
+- `src/utilities/helper-methods.ts`: import `BitcoreLibBlk`, add `'BLK'` cases in `getLib()` and `getName()`.
+- `src/components/currency-tile.tsx`: add `LightBackground.BLK` / `DarkBackground.BLK`, local icon, and `[0]?.rate` guard.
+- `src/utilities/search-helper-methods.ts`: add `BLK` regexes for mainnet base58 (`B`/`b`), bech32 (`blk1...`), testnet/regtest base58 (`[2mn]...`), bech32 (`tblk1...`, `blrt1...`), 64-hex hashes, and heights.
+
+### 11. Summary: Which `-blk` Packages Are Actually Needed
+
+| Package | Needed? | Why / Version |
+| --- | --- | --- |
+| `packages/bitcore-lib-blk` | **Yes (only new `-blk` workspace package)** | Based on `bitcore-lib` (not `bitcore-lib-ltc`) + `scryptsy: "2.1.0"`. Pin `"version": "11.12.1"` to match the monorepo so npm workspaces link `"^11.11.2"` / `"11.12.1"` locally without `file:` references inside the root workspace. |
+| `packages/bitcore-p2p-blk` | **No** | Keep `packages/bitcore-p2p` vanilla and register `headers` + the 6 no-op commands (`wtxidrelay`, `sendaddrv2`, `sendcmpct`, `addrv2`, `sendheaders`, `feefilter`) via `this.messages.add(...)` inside `packages/bitcore-node/src/modules/blackcoin/p2p.ts`. |
+| `bitcore-mnemonic-blk` / `bitcore-client-blk` / `bitcore-node-blk` | **No** | BIP39 mnemonics are chain-agnostic; `bitcore-client` uses `crypto-wallet-core`; Blackcoin plugs into `bitcore-node` via `src/modules/blackcoin/` and `src/providers/chain-state/blk/`. |
+
+All other Blackcoin code lives in small per-chain subdirectories inside existing packages:
+- `packages/crypto-wallet-core/src/{derivation,transactions,validation,message}/blk/`
+- `packages/crypto-rpc/lib/blk/BlkRpc.ts`
+- `packages/bitcore-node/src/modules/blackcoin/` (`index.ts`, `p2p.ts`, `block.ts`, `VerificationPeer.ts`)
+- `packages/bitcore-node/src/providers/chain-state/blk/blk.ts`
+
+#### Upstream Merge & Drift Workflow
+
+- **Why this layout merges cleanly**: `bitcore-lib`, `bitcore-p2p`, `modules/bitcoin/`, `internal/`, `BtcRpc`, and `BTCTxProvider` remain untouched, so upstream bug fixes/perf improvements flow in via subclassing with only 1-line registry entries as potential conflict sites.
+- **Silent drift to watch**: Because `bitcore-lib-blk` is copied from `bitcore-lib` (re-exporting individual modules breaks internal `require('./networks')` and `instanceof` checks), upstream fixes inside `packages/bitcore-lib` will **not** land in `bitcore-lib-blk` automatically. (This is the same drift that left `bitcore-lib-ltc` missing Schnorr/Taproot/`message.js`.)
+- **On each upstream merge**:
+  1. Check `git log <old>..<new> -- packages/bitcore-lib` to spot security, script, Taproot, or future BIP360/P2MR fixes worth porting.
+  2. Keep `bitcore-lib-blk` diffs confined to the minimal files (`networks.js`, `crypto/hash.js`, `block/blockheader.js`, `block/block.js`, `transaction/transaction.js`, `transaction/sighash.js`, `transaction/sighashwitness.js`, `message.js`, `uri.js`) so diffing against `packages/bitcore-lib` stays straightforward.
+- **Revisit `bitcore-p2p-blk` only if** external npm consumers need standalone Blackcoin P2P support, or `blackcoin-more` diverges in framing beyond what `this.messages.add(...)` can override.
+
+### 12. Rollout & Regtest Testing Plan
+
+Target rollout order: **`regtest` → `testnet` → `mainnet`** (no `testnet3`, `testnet4`, `testnet5`, or `signet`).
+
+- **Daemon binary**: `blackcoin-more-284/src/blackmored` is already built locally.
+- **Regtest parameters**: P2P `35714`, RPC `35715`, magic `0x70352206`, bech32 `blrt`, `nLastPOWBlock = 0x7fffffff`, `nCoinbaseMaturity = 10`, Taproot `ALWAYS_ACTIVE` from height `0`.
+- **Covered by regtest PoW blocks**: `70016` handshake + 6 no-op commands, 86B `headers`, dual `block` formats (P2P `nFlags` vs. RPC `getblock [hash, 0]`), `vchBlockSig`, `tx.nTime` (v1 vs. v2), Taproot, `getFee()` via `getmempoolinfo`/`getnetworkinfo`, `/valid/:input` (`blackcoin:`), address/UTXO/balance APIs, and single-/multi-thread sync.
+- **PoS coinstake coverage gap**: `generatetoaddress` only mines PoW blocks. Pair regtest with unit tests using captured mainnet/testnet PoS blocks (or staked regtest blocks via mocktime) to cover negative `tx.fee`, `block.reward`, `getBlockFee()`, `VerificationPeer` `NEG_FEE`, and empty `vout[0]` address handling.
+- **Local prerequisites when running**: MongoDB (via Docker), `npm@11.20.0` (or running `blackcore` in Docker, since local `npm` is `12.2.3`), and `BITCORE_CONFIG_PATH` pointing to a separate `blackcore.regtest.config.json`.
