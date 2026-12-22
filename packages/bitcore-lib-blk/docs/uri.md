@@ -36,9 +36,9 @@ Another important use case for the `URI` class is creating a Blackcoin URI for s
 The code for creating an URI from an Object looks like this:
 
 ```javascript
-var uriString = new URI({
-  address: '12A1MyfXbW6RhdRAZEqofac5jCQQjwEPBu',
-  amount : 10000, // in satoshis
+var uri = new URI({
+  address: 'BKKXLHc4fZxYgnQTdmFVyev1iZzTZL3vPg',
+  amount: 100000, // in satoshis
   message: 'My payment request'
 });
 var uriString = uri.toString();

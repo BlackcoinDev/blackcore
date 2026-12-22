@@ -118,7 +118,7 @@ To keep future merges/rebases from upstream BitPay Bitcore painless:
 | --- | --- | --- |
 | `packages/bitcore-lib-blk/` | `packages/bitcore-lib/` *(not `bitcore-lib-ltc`)* | `index.js` (unique `_bitcoreBlk` versionGuard), `lib/networks.js` (`alias: 'mainnet'`/`dev`), `lib/address.js` (network check by address prefix/HRP, Taproot `toBuffer()`), `lib/privatekey.js` + `lib/hdprivatekey.js` + `lib/hdpublickey.js` (preserve explicit `regtest` network across constructors/factories/derivation/serialization; derive `HDPublicKey(xprv, network)`), `lib/crypto/hash.js` (raw LE `scrypt`), `lib/block/blockheader.js` (80B `toBuffer()`, `nFlags` wire-only preserving `BLOCK_PROOF_OF_STAKE`), `lib/block/block.js` (static + prototype `fromRaw`/`toRaw`, `vchBlockSig`), `lib/block/merkleblock.js` (invalid-node tracking on malformed proofs), `lib/transaction/transaction.js` (`nTime` for v1 read/write, `isCoinstake()`, `MAX_MONEY`, per-script dust + `IsUnspendable()`, `_hasWitnessInputs()` in `_estimateSize()`), `lib/transaction/sighashwitness.js`, `lib/script/script.js` + `lib/script/interpreter.js` (legacy parser fix, `MAX_SCRIPT_SIZE = 10000`, `OP_RETURN_STANDARD_SIZE = 223` full script size, TAPSCRIPT `OP_SUCCESSx` pre-scan), `lib/message.js`, `lib/uri.js`. |
 | `packages/crypto-wallet-core/src/{derivation,transactions,validation}/blk/index.ts`, `src/message/blk.ts` | `.../ltc/index.ts`, `src/message/btc.ts` | SLIP-0044 (`10'` mainnet / `1'` testnet & regtest) derivation, v2 tx building/signing with `100 sat/B` fee-rate coin selection (multisig/P2WSH caller-managed), address/URI validation, and `'BlackCoin Signed Message:\n'` signing for `BLK`. |
-| `packages/crypto-rpc/lib/blk/BlkRpc.ts` | `lib/btc/BtcRpc.ts` | Required `BtcRpc` subclass: `estimatesmartfee` is absent (fee estimation) and `BtcRpc.getTransaction({ detail: true })` reports negative `fee` for coinstake. |
+| `packages/crypto-rpc/lib/blk/BlkRpc.ts` | `lib/btc/BtcRpc.ts` | Required `BtcRpc` subclass *(implemented & verified)*: `estimatesmartfee` is absent (`getmempoolinfo` → `minrelaytxfee` → `getnetworkinfo().relayfee`, converted to `sat/byte`), handles `coinbase` without recursing, and detects PoS coinstake in `getTransaction({ detail: true })` (`coinstake=true`, `reward`, `fee=0`, integer satoshis). |
 | `packages/bitcore-node/src/modules/blackcoin/` | `src/modules/litecoin/` | `index.ts` (registers `Libs`, `P2P`, `ChainStateProvider`, `Verification`) and `p2p.ts` (extends `BitcoinP2PWorker`, registers custom P2P commands). |
 | `packages/bitcore-node/src/providers/chain-state/blk/blk.ts` | `.../chain-state/ltc/ltc.ts` | `BLKStateProvider extends InternalStateProvider`. |
 | `blackcore.config.json` *(separate config file)* | `bitcore-test.config.json` | Avoid editing upstream `bitcore-test.config.json` / `docker-compose.yml`; use `BITCORE_CONFIG_PATH` and a compose override file. |
@@ -134,9 +134,9 @@ To keep future merges/rebases from upstream BitPay Bitcore painless:
   - `src/derivation/index.ts`, `src/derivation/paths.ts`
   - `src/transactions/index.ts`, `src/validation/index.ts`, `src/message/index.ts`, `src/index.ts`
   - Tests: `test/address.test.ts`, `test/transactions.test.ts`, `test/validation.test.ts` (add message-signing cases as well)
-- **`packages/crypto-rpc`**:
-  - `lib/index.ts` (map `BLK` to `BlkRpc`; base `BtcRpc` calls the missing `estimatesmartfee` and reports negative coinstake fees)
-  - New `test/blk.test.ts`
+- **`packages/crypto-rpc`**: *(Phase 3 complete)*
+  - `lib/index.ts` (maps `BLK` to `BlkRpc` in `ChainRpc`, `RpcClasses`, and `TokenClasses.BLK.native`)
+  - `lib/blk/BlkRpc.ts` and `test/blk.test.ts` (verified with Docker compile/unit tests and live `blackmored` RPC)
 - **`packages/bitcore-node`**:
   - `package.json` (dependency on `@bitpay-labs/bitcore-lib-blk`)
   - `src/modules/index.ts`: add `BLK: './blackcoin'` (optional—can also be loaded via `"module": "./blackcoin"` in config JSON)
@@ -319,7 +319,7 @@ Note: `regtest` shares its `xpubkey`/`xprivkey` versions with `livenet` while sh
 - **No `feeModes` edit needed**: skip adding `BLK` to `src/routes/api/fee.ts` (no `CONSERVATIVE`/`ECONOMICAL` modes exist in `blackcoin-more-284`).
 - **Isolated implementations**:
   - `packages/bitcore-node/src/providers/chain-state/blk/blk.ts`: override `getFee()` to read `getmempoolinfo` (`mempoolminfee` / `minrelaytxfee`) or `getnetworkinfo` (`relayfee`), cached with `CacheStorage.getGlobalAndRefresh` using the same key/TTL and `Event.lastBlockTime` stale marker as `internal.ts:513-519`, returning `{ feerate, blocks: target }` with `feerate` in `BLK/kvB`.
-  - `packages/crypto-rpc/lib/blk/BlkRpc.ts` + 1 line in `lib/index.ts`: subclass `BtcRpc` (mirroring `LtcRpc`) and override `estimateFee()` to call `this.asyncCall('getmempoolinfo', [])` / `this.asyncCall('getnetworkinfo', [])` (lowercase aliases in `bitcoind-rpc`) and convert `BLK/kvB` → sat/byte.
+  - `packages/crypto-rpc/lib/blk/BlkRpc.ts` + 1 line in `lib/index.ts` *(implemented & verified)*: subclasses `BtcRpc` (mirroring `LtcRpc`), overrides `estimateFee()` to call `this.asyncCall('getmempoolinfo', [])` (fallback `minrelaytxfee`, then `this.asyncCall('getnetworkinfo', [])` `relayfee`) and convert `BLK/kvB` → sat/byte, and overrides `getTransaction({ detail: true })` to return early on `coinbase`, detect PoS coinstakes (`coinstake=true`, `reward`, `fee=0`), and use integer satoshis.
 
 ### 8. Remaining `bitcore-node` Paths Audit (`internal.ts`, `routes/api/*`, `services/*`)
 

@@ -1,4 +1,8 @@
-# Bitcore Javascript Library examples
+# Bitcore JavaScript Library for Blackcoin examples
+
+```javascript
+var bitcore = require('@bitpay-labs/bitcore-lib-blk');
+```
 
 ## Generate a random address
 
@@ -21,67 +25,70 @@ var address = new bitcore.PrivateKey(bn).toAddress();
 ## Import an address via WIF
 
 ```javascript
-var wif = 'Kxr9tQED9H44gCmp6HAdmemAzU3n84H3dGkuWTKvE23JgHMW8gct';
+var wif = 'PnH4wsLGC8iVk3aLPSr4qxSkLF5vzhMmyJkFecy7Pw2oDazeAHST';
 
-var address = new bitcore.PrivateKey(wif).toAddress();
+var address = new bitcore.PrivateKey(wif).toAddress(); // BBzwWC5oiKTbZnBjkHA5U9UkyhW1nJZLyR
 ```
 
 ## Create a Transaction
 
 ```javascript
-var privateKey = new bitcore.PrivateKey('L1uyy5qTuGrVXrmrsvHWHgVzW9kKdrp27wBC7Vs6nZDTF2BRUVwy');
+var privateKey = new bitcore.PrivateKey('PnH4wsLGC8iVk3aLPSr4qxSkLF5vzhMmyJkFecy7Pw2oDazeAHST');
 var utxo = {
   "txId" : "115e8f72f39fad874cfab0deed11a80f24f967a84079fb56ddf53ea02e308986",
   "outputIndex" : 0,
-  "address" : "17XBj6iFEsf8kzDMGQk5ghZipxX49VXuaV",
-  "script" : "76a91447862fe165e6121af80d5dde1ecb478ed170565b88ac",
-  "satoshis" : 50000
+  "address" : "BBzwWC5oiKTbZnBjkHA5U9UkyhW1nJZLyR",
+  "script" : "76a91452cf6b57e3ff7e7636a59fc0d27d498ae44d692988ac",
+  "satoshis" : 100000
 };
 
 var transaction = new bitcore.Transaction()
   .from(utxo)
-  .to('1Gokm82v6DmtwKEB8AiVhm82hyFSsEvBDK', 15000)
+  .to('BKKXLHc4fZxYgnQTdmFVyev1iZzTZL3vPg', 50000)
+  .change('BBzwWC5oiKTbZnBjkHA5U9UkyhW1nJZLyR')
+  .fee(22600)
   .sign(privateKey);
 ```
 
-## Sign a Bitcoin message
+## Sign a Blackcoin message
 
 ```javascript
-var Message = require('bitcore-message');
+var Message = bitcore.Message;
 
-var privateKey = new bitcore.PrivateKey('L23PpjkBQqpAF4vbMHNfTZAb3KFPBSawQ7KinFTzz7dxq6TZX8UA');
+var privateKey = new bitcore.PrivateKey('PnH4wsLGC8iVk3aLPSr4qxSkLF5vzhMmyJkFecy7Pw2oDazeAHST');
 var message = new Message('This is an example of a signed message.');
 
 var signature = message.sign(privateKey);
 ```
 
-## Verify a Bitcoin message
+## Verify a Blackcoin message
 
 ```javascript
-var Message = require('bitcore-message');
+var Message = bitcore.Message;
 
-var address = '13Js7D3q4KvfSqgKN8LpNq57gcahrVc5JZ';
-var signature = 'IBOvIfsAs/da1e36W8kw1cQOPqPVXCW5zJgNQ5kI8m57FycZXdeFmeyoIqJSREzE4W7vfDmdmPk0HokuJPvgPPE=';
+var address = 'BBzwWC5oiKTbZnBjkHA5U9UkyhW1nJZLyR';
+var signature = 'H9uUFT/yHVCgmVcc2a5yTAPTM2s/0YXD9ftjoY+UeAL5Sxl4GBpSbJ5J4XxqtUspSqIhVDqih4fOWrkz5rX/EHU=';
 
 var verified = new Message('This is an example of a signed message.').verify(address, signature);
- ```
+```
 
 ## Create an OP RETURN transaction
 
 ```javascript
-var privateKey = new bitcore.PrivateKey('L1uyy5qTuGrVXrmrsvHWHgVzW9kKdrp27wBC7Vs6nZDTF2BRUVwy');
+var privateKey = new bitcore.PrivateKey('PnH4wsLGC8iVk3aLPSr4qxSkLF5vzhMmyJkFecy7Pw2oDazeAHST');
 var utxo = {
   "txId" : "115e8f72f39fad874cfab0deed11a80f24f967a84079fb56ddf53ea02e308986",
   "outputIndex" : 0,
-  "address" : "17XBj6iFEsf8kzDMGQk5ghZipxX49VXuaV",
-  "script" : "76a91447862fe165e6121af80d5dde1ecb478ed170565b88ac",
-  "satoshis" : 50000
+  "address" : "BBzwWC5oiKTbZnBjkHA5U9UkyhW1nJZLyR",
+  "script" : "76a91452cf6b57e3ff7e7636a59fc0d27d498ae44d692988ac",
+  "satoshis" : 100000
 };
 
 var transaction = new bitcore.Transaction()
-    .from(utxo)
-    .addData('bitcore rocks') // Add OP_RETURN data
-    .sign(privateKey);
+  .from(utxo)
+  .addData('blackcoin rocks') // Up to 220 bytes payload (223-byte MAX_OP_RETURN_RELAY script)
+  .change('BBzwWC5oiKTbZnBjkHA5U9UkyhW1nJZLyR')
+  .sign(privateKey);
 ```
 
 ## Create a 2-of-3 multisig P2SH address
@@ -101,22 +108,24 @@ var address = new bitcore.Address(publicKeys, requiredSignatures);
 
 ```javascript
 var privateKeys = [
-  new bitcore.PrivateKey('91avARGdfge8E4tZfYLoxeJ5sGBdNJQH4kvjJoQFacbgwmaKkrx'),
-  new bitcore.PrivateKey('91avARGdfge8E4tZfYLoxeJ5sGBdNJQH4kvjJoQFacbgww7vXtT')
+  new bitcore.PrivateKey('cV83kKisF3RQSvXbUCm9ox3kaz5JjEUBWcx8tNydfGJcyeUxuH47', 'testnet'),
+  new bitcore.PrivateKey('cNEnbfF2fcxmmCLWqMAaq6fxJvVkwMbyU3kCbpQznz4Z1j6TZDGb', 'testnet')
 ];
 var publicKeys = privateKeys.map(bitcore.PublicKey);
-var address = new bitcore.Address(publicKeys, 2); // 2 of 2
+var address = new bitcore.Address(publicKeys, 2, 'testnet'); // 2NDDcRg7YaJ5upC7yUget3fMWmbC8ntuMyp
 
 var utxo = {
   "txId" : "153068cdd81b73ec9d8dcce27f2c77ddda12dee3db424bff5cafdbe9f01c1756",
   "outputIndex" : 0,
   "address" : address.toString(),
   "script" : new bitcore.Script(address).toHex(),
-  "satoshis" : 20000
+  "satoshis" : 100000
 };
 
 var transaction = new bitcore.Transaction()
-    .from(utxo, publicKeys, 2)
-    .to('mtoKs9V381UAhUia3d7Vb9GNak8Qvmcsme', 20000)
-    .sign(privateKeys);
+  .from(utxo, publicKeys, 2)
+  .to('mz87UrrTTSMvKdxn73DLejYTLzrAj53ERB', 50000)
+  .change(address)
+  .fee(30000)
+  .sign(privateKeys);
 ```

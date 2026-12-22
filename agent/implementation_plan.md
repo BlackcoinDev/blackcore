@@ -144,6 +144,18 @@ Copy from **`packages/bitcore-lib`** (not `bitcore-lib-ltc`, so Schnorr, Taproot
 ### Minimal 1-Line Edit
 - `lib/index.ts`: import `BlkRpc`; register `BLK: BlkRpc` in `RpcClasses` and `BLK: { native: BlkRpc }` in `TokenClasses` (or omit `TokenClasses` if BLK tokens are out of scope — never put a bare constructor in `TokenClasses`).
 
+### Phase 3 Status (Completed & Verified)
+- Implemented `packages/crypto-rpc/lib/blk/BlkRpc.ts`, registered `BLK` in `packages/crypto-rpc/lib/index.ts` (`ChainRpc`, `RpcClasses.BLK`, `TokenClasses.BLK.native`), and added `packages/crypto-rpc/test/blk.test.ts`.
+- Compiled cleanly in Docker (`node:26.13.1-trixie`, TypeScript `6.0.3`): `npm run compile -w @bitpay-labs/crypto-rpc` exit `0`.
+- Unit tests in Docker: `blk.test.js` (**8/8 passing**), `cryptoRpcConfig.test.js` (**5/5 passing**), `packageConsumers.test.js` (**36/36 ESM/CJS/encapsulation passing**; the 2 TypeScript-consumer fixture tests hit a Colima virtiofs `EACCES` on `mkdtempSync` inside Docker and pass **2/2** when run directly with host Node against the compiled `ts_build`).
+- Live verification against `blackmored` mainnet RPC (`192.168.0.208:15715`, block `6159794`):
+  - `estimateFee()` → `100` sat/byte (from `mempoolminfee: 0.001`).
+  - `getTransaction({ detail: true })` on coinbase → `coinstake: false, fee: 0, unconfirmedInputs: false`.
+  - `getTransaction({ detail: true })` on PoS coinstake (`tx[1]`) → `coinstake: true, reward: 151130500, fee: 0, unconfirmedInputs: false` (`1.5 BLK` + `0.01130500 BLK` fees).
+  - `getTransaction({ detail: true })` on normal spend (`tx[2]`) → `coinstake: false, fee: 32300, unconfirmedInputs: false`.
+  - `getTransaction({ detail: true })` on missing txid → `null`.
+- Review passed with no high-confidence bugs found.
+
 ---
 
 ## Phase 4 — `packages/bitcore-node`

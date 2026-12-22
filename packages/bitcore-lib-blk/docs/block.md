@@ -1,49 +1,52 @@
-# Bitcoin Block
+# Blackcoin Block
 
-A Block instance represents the information of a block in the bitcoin network. Given a hexadecimal string representation of the serialization of a block with its transactions, you can instantiate a Block instance. Methods are provided to calculate and check the merkle root hash (if enough data is provided), but transactions won't necessarily be valid spends, and this class won't validate them. A binary representation as a `Buffer` instance is also valid input for a Block's constructor.
+A `Block` instance represents a block on the Blackcoin network (PoW or PoS). It supports both **disk format** (RPC `getblock [hash, 0]`, no `nFlags`) and **wire format** (P2P `block` message with `SER_POSMARKER` `nFlags`), and always preserves the trailing variable-length `blockSig` (`vchBlockSig`).
 
 ```javascript
-// instantiate a new block instance
-var block = new Block(hexaEncodedBlock);
+// Disk format (no nFlags, e.g. from RPC getblock [hash, 0])
+var diskBlock = Block.fromBuffer(buf); // or new Block(buf)
 
-// will verify that the corresponding block transactions match the header
-assert(block.validMerkleRoot());
+// Wire format (includes 4-byte nFlags before tx count)
+var wireBlock = Block.fromRaw(rawBuf);
+var roundTrippedRaw = wireBlock.toRaw();
 
-// blocks have several properties
-assert(block.header); // an instance of block header, more info below
-assert(block.transactions); // an array of transactions, more info below
+// Verify that transactions match the header merkle root
+assert(diskBlock.validMerkleRoot());
+
+assert(diskBlock.header);       // BlockHeader instance
+assert(diskBlock.transactions); // Array of Transaction instances
+assert(diskBlock.blockSig);     // Buffer (vchBlockSig; empty for PoW blocks)
 ```
-
-For detailed technical information about a block please visit [Blocks](https://en.bitcoin.it/wiki/Blocks#Block_structure) on the Bitcoin Wiki.
 
 ## Block Header
 
-Each instance of Block has a BlockHeader _(which can be instantiated separately)_. The header has validation methods, to verify that the block.
+Each `Block` contains a `BlockHeader` (which can also be instantiated separately).
+
+- `toBuffer()` always emits the **80-byte disk header** (without `nFlags`).
+- `toRaw()` emits the **84-byte wire header** (with 4-byte `nFlags`, bit 0 = `BLOCK_PROOF_OF_STAKE`).
+- Hashing uses **raw little-endian Scrypt** (`scrypt(header80, header80, 1024, 1, 1, 32)`) for `version <= 6`, and **double-SHA256** of the 80-byte header for `version > 6`. `nFlags` is never hashed.
 
 ```javascript
-// will verify that the nonce demonstrates enough proof of work
-assert(block.header.validProofOfWork());
-
-// will verify that timestamp is not too far in the future
-assert(block.header.validTimestamp());
-
-// each header has the following properties
 assert(block.header.version);
 assert(block.header.prevHash);
 assert(block.header.merkleRoot);
 assert(block.header.time);
 assert(block.header.bits);
 assert(block.header.nonce);
+assert(block.header.flags !== undefined);
 ```
-
-For more information about the specific properties of a block header please visit the [Block hashing algorithm](https://en.bitcoin.it/wiki/Block_hashing_algorithm) page on the Bitcoin Wiki.
 
 ## Transactions
 
-The set of transactions in a block is an array of instances of [Transaction](transaction.md) and can be explored by iterating on the block's `transactions` member.
+The set of transactions in a block is an array of [Transaction](transaction.md) instances:
 
 ```javascript
-for (var i in block.transactions) {
+for (var i = 0; i < block.transactions.length; i++) {
   var transaction = block.transactions[i];
+  if (transaction.isCoinstake()) {
+    // PoS coinstake transaction (typically index 1)
+  }
 }
 ```
+
+Historical v1 transactions (`(version | 0) < 2`) include a 4-byte `nTime` field immediately after `version`. New transactions created by `bitcore-lib-blk` always default to v2 (no `nTime`).
