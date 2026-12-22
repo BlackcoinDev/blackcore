@@ -1,0 +1,62 @@
+{
+  "name": "@bitpay-labs/bitcore-lib-blk",
+  "version": "11.12.1",
+  "description": "A pure and powerful JavaScript Blackcoin library.",
+  "author": "BitPay <dev@bitpay.com>",
+  "main": "index.js",
+  "scripts": {
+    "test": "gulp test",
+    "build": "gulp",
+    "pub": "npm run build && npm publish",
+    "prepack": "gulp browser:compressed"
+  },
+  "keywords": [
+    "blackcoin",
+    "blk",
+    "bitcoin",
+    "transaction",
+    "address",
+    "p2p",
+    "ecies",
+    "cryptocurrency",
+    "blockchain",
+    "payment",
+    "bip21",
+    "bip32",
+    "bip37",
+    "bip69",
+    "bip70",
+    "multisig"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/BlackcoinDev/blackcore/tree/v11/packages/bitcore-lib-blk"
+  },
+  "browser": {
+    "request": "browser-request"
+  },
+  "dependencies": {
+    "bech32": "=2.0.0",
+    "bn.js": "=4.12.5",
+    "bs58": "^4.0.1",
+    "buffer-compare": "=1.1.1",
+    "elliptic": "=6.6.1",
+    "inherits": "=2.0.1",
+    "scryptsy": "2.1.0"
+  },
+  "devDependencies": {
+    "@bitpay-labs/bitcore-build": "^11.11.2",
+    "brfs": "^2.0.1",
+    "chai": "^4.2.0",
+    "gulp": "^4.0.0",
+    "sinon": "^7.1.1"
+  },
+  "license": "MIT",
+  "gitHead": "012cc0216a9bc6b195035855bd17149bad41acd1",
+  "files": [
+    "index.js",
+    "lib",
+    "bitcore-lib.js",
+    "bitcore-lib.min.js"
+  ]
+}
