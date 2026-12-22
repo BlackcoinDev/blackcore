@@ -2,6 +2,7 @@ import { ArbValidation } from './arb';
 import { ArcValidation } from './arc';
 import { BaseValidation } from './base';
 import { BchValidation } from './bch';
+import { BlkValidation } from './blk';
 import { BtcValidation } from './btc';
 import { DogeValidation } from './doge';
 import { EthValidation } from './eth';
@@ -19,6 +20,7 @@ const validation: { [chain: string]: IValidation } = {
   XRP: new XrpValidation(),
   DOGE: new DogeValidation(),
   LTC: new LtcValidation(),
+  BLK: new BlkValidation(),
   MATIC: new MaticValidation(),
   ARB: new ArbValidation(),
   BASE: new BaseValidation(),

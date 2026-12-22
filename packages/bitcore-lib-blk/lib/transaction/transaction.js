@@ -1113,11 +1113,31 @@ Transaction.prototype._clearSignatures = function() {
 /**
  * Estimate the tx size before input signatures are added.
  */
+Transaction.prototype._hasWitnessInputs = function() {
+  if (this.hasWitnesses()) {
+    return true;
+  }
+  return (this.inputs || []).some(input => {
+    if (input.nestedWitness) {
+      return true;
+    }
+    const script = input.output && input.output.script;
+    if (!script) {
+      return false;
+    }
+    if (script.isWitnessProgram()) {
+      return true;
+    }
+    // Nested P2SH-P2WPKH uses PublicKeyHashInput over a P2SH script
+    return script.isScriptHashOut() && input instanceof PublicKeyHashInput;
+  });
+};
+
 Transaction.prototype._estimateSize = function() {
   let result = 4; // version
 
-  if (this.hasWitnesses()) {
-    result += .5;
+  if (this._hasWitnessInputs()) {
+    result += 0.5; // SegWit marker + flag (2 WU)
   }
 
   result += BufferWriter.varintBufNum(this.inputs.length).length;

@@ -1,3 +1,4 @@
+import { BlkMessage } from './blk';
 import { BtcMessage } from './btc';
 import { EthMessage } from './eth';
 import { SolMessage } from './sol';
@@ -10,6 +11,7 @@ const MessageClasses: Record<string, IMessageClass> = {
   bch: new BtcMessage(),
   doge: new BtcMessage(),
   ltc: new BtcMessage(),
+  blk: new BlkMessage(),
   eth: new EthMessage(),
   matic: new EthMessage(),
   arb: new EthMessage(),

@@ -1,4 +1,5 @@
 import * as BitcoreLib from '@bitpay-labs/bitcore-lib';
+import * as BitcoreLibBlk from '@bitpay-labs/bitcore-lib-blk';
 import * as BitcoreLibCash from '@bitpay-labs/bitcore-lib-cash';
 import * as BitcoreLibDoge from '@bitpay-labs/bitcore-lib-doge';
 import * as BitcoreLibLtc from '@bitpay-labs/bitcore-lib-ltc';
@@ -31,6 +32,7 @@ const SolanaProgram = {
 };
 export {
   BitcoreLib,
+  BitcoreLibBlk,
   BitcoreLibCash,
   BitcoreLibDoge,
   BitcoreLibLtc,

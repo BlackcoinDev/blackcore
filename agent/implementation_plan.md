@@ -81,7 +81,7 @@ Copy from **`packages/bitcore-lib`** (not `bitcore-lib-ltc`, so Schnorr, Taproot
 ### Phase 1 Status (Completed & Verified)
 - Root `package.json` includes `packages/bitcore-lib-blk` workspace and `test:bitcore-lib-blk` script; `package-lock.json` refreshed.
 - Replaced Bitcoin fixtures with `test/data/blackcoind/` (`key_io_valid/invalid.json`, `blocks.json` with 7 real mainnet/testnet blocks + 5 `gettxoutproof` merkleblocks, `chain_txs.json` with 7 real on-chain v1/v2 signed txs, `blackmored`-verified `blk1p...` `bip341_wallet_vectors.json`, `script_tests.json`, and chain-agnostic DER vectors); removed `test/data/bitcoind/` and obsolete Bitcoin fixtures.
-- `npm run test:bitcore-lib-blk` passes in Docker (`node:26.13.1-trixie`, `npm@11.20.0`): **2,684 passing, 0 failing, 1 pending**, sufficient coverage (`92.83%` bytes, `92.70%` statements, `86.43%` branches, `94.66%` functions, `89.32%` lines).
+- `npm run test:bitcore-lib-blk` passes in Docker (`node:26.13.1-trixie`, `npm@11.20.0`): **2,701 passing, 0 failing, 1 pending**, sufficient coverage (`94.10%` bytes, `93.69%` statements, `87.86%` branches, `95.05%` functions, `90.27%` lines).
 - Non-blocking note: `test/script/interpreter.js` skips only the exact 30 legacy v1 non-`nTime` signature vectors and 22 witness v1 non-`nTime` signature vectors (all 14 non-signature witness `OK` vectors run and pass, plus v2 P2WPKH, P2SH(P2WPKH), Taproot BIP341 key-path, BIP342 script-path `OP_CHECKSIG`, `OP_SUCCESSx` pre-scan, malformed-push-before-`OP_SUCCESSx`, and upgradable leaf version tests).
 
 ### Phase 1 Tests
@@ -100,7 +100,7 @@ Copy from **`packages/bitcore-lib`** (not `bitcore-lib-ltc`, so Schnorr, Taproot
 
 ### New Isolated Files
 - `src/derivation/blk/index.ts` — extends `AbstractBitcoreLibDeriver` with `bitcoreLib = BitcoreLibBlk`.
-- `src/transactions/blk/index.ts` — exports `BLKTxProvider extends BTCTxProvider` with `lib = BitcoreLibBlk`. `bitcore-lib`'s `Transaction.FEE_PER_KB = 100000` (`transaction.js:84`) already equals Blackcoin's `100 sat/B` (`DEFAULT_MIN_RELAY_TX_FEE = 100000` sat/kvB, `src/policy/policy.h:57`). Override `create` to default `feeRate` to `100` sat/byte (or let `_estimateFee` fall back to `Transaction.FEE_PER_KB`) and budget that fee in coin selection — do **not** copy LTC's absolute `fee = 20000` sats. Because `BTCTxProvider.selectCoins` only budgets an explicit absolute `fee` (not `feeRate`), select UTXOs for `recipients + estimated fee` and call `tx.feePerByte(...)` (LTC's `tx.feePerKb(Number(feeRate) * 1000)` is numerically equivalent but less direct). **Always construct v2 transactions** (no `nTime`).
+- `src/transactions/blk/index.ts` — exports `BLKTxProvider extends BTCTxProvider` with `lib = BitcoreLibBlk`. `bitcore-lib`'s `Transaction.FEE_PER_KB = 100000` (`transaction.js:84`) already equals Blackcoin's `100 sat/B` (`DEFAULT_MIN_RELAY_TX_FEE = 100000` sat/kvB, `src/policy/policy.h:57`). Override `create` to default `feeRate` to `100` sat/byte (or let `_estimateFee` fall back to `Transaction.FEE_PER_KB`) and budget that fee in coin selection — do **not** copy LTC's absolute `fee = 20000` sats. Because `BTCTxProvider.selectCoins` only budgets an explicit absolute `fee` (not `feeRate`), select UTXOs for `recipients + estimated fee` and call `tx.feePerByte(...)` (LTC's `tx.feePerKb(Number(feeRate) * 1000)` is numerically equivalent but less direct). **Always construct v2 transactions** (no `nTime`). Multisig/P2WSH creation remains caller-managed via `bitcore-lib-blk` (matching `BTCTxProvider`). Note: `bitcore-lib-blk`'s `Transaction._estimateSize()` uses `_hasWitnessInputs()` so unsigned witness transactions (P2WPKH, P2WSH, Taproot, nested P2SH-P2WSH, nested P2SH-P2WPKH) include the 2-WU SegWit marker/flag (`+0.5` vbyte) and do not underfund min-relay fees.
 - `src/validation/blk/index.ts` — implements `IValidation` using `BitcoreLibBlk.Address` and `BitcoreLibBlk.URI`.
 - `src/message/blk.ts` — exports `BlkMessage` using `BitcoreLibBlk.Message` (do **not** reuse `BtcMessage`; matching existing flat `message/*.ts` layout).
 
@@ -122,8 +122,14 @@ Copy from **`packages/bitcore-lib`** (not `bitcore-lib-ltc`, so Schnorr, Taproot
 - `src/validation/index.ts`: `BLK: new BlkValidation()`
 - `src/message/index.ts`: `blk: new BlkMessage()`
 
+### Phase 2 Status (Completed & Verified)
+- Implemented `src/derivation/blk/index.ts`, `src/transactions/blk/index.ts`, `src/validation/blk/index.ts`, `src/message/blk.ts`, and `test/blk.test.ts`; wired `BLK`/`blk` into `package.json`, `src/index.ts`, `src/constants/{chains,units}.ts`, `src/derivation/{paths,index}.ts`, `src/transactions/index.ts`, `src/validation/index.ts`, and `src/message/index.ts`; refreshed `package-lock.json`.
+- Fixed SegWit unsigned size estimation in `packages/bitcore-lib-blk/lib/transaction/transaction.js` (`_hasWitnessInputs()` in `_estimateSize()`) so P2WPKH, P2WSH, Taproot, nested P2SH-P2WSH, and nested P2SH-P2WPKH always meet requested `feeRate` (including default `100 sat/B`).
+- `npm run test -w @bitpay-labs/crypto-wallet-core` passes in Docker (`node:26.13.1-trixie`, `npm@11.20.0`): **335 passing, 0 failing, 3 pending**, sufficient coverage (`79.95%` bytes, `78.18%` statements, `73.66%` branches, `72.70%` functions, `81.39%` lines).
+- `npm run test:bitcore-lib-blk` re-verified after `_hasWitnessInputs()` fix: **2,701 passing, 0 failing, 1 pending**, sufficient coverage (`94.10%` bytes, `93.69%` statements, `87.86%` branches, `95.05%` functions, `90.27%` lines).
+
 ### Phase 2 Tests
-- Add `BLK` cases to `test/address.test.ts`, `test/transactions.test.ts`, and `test/validation.test.ts` (including `m/44'/10'/` mainnet vs. `m/44'/1'/` testnet/regtest, `BlackCoin Signed Message:\n` message hashing/signing, and v2-only construction).
+- Standalone `test/blk.test.ts` covers `BitcoreLib`/`BitcoreLibBlk` coexistence, SLIP-0044 paths (`m/44'/10'/` mainnet/livenet, `m/44'/1'/` testnet/regtest) and P2PKH/P2SH/P2WPKH/P2TR derivation across all 3 networks, strict network/HRP & `blackcoin:` URI validation, v2 multi-UTXO default `100 sat/B` fee budgeting, insufficient-funds rejection, `P2WPKH`/`P2SH-P2WPKH` (via `Transactions.create`) + `P2WSH` (via `bitcore-lib-blk` directly) fee-rate verification, explicit `fee`/`feeRate`, and `'BlackCoin Signed Message:\n'` message hashing/signing.
 
 ---
 

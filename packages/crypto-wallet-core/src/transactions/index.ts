@@ -7,6 +7,7 @@ import {
   BASETxProvider
 } from './base';
 import { BCHTxProvider } from './bch';
+import { BLKTxProvider } from './blk';
 import { BTCTxProvider } from './btc';
 import { DOGETxProvider } from './doge';
 import { ERC20TxProvider } from './erc20';
@@ -32,6 +33,7 @@ const providers = {
   XRP: new XRPTxProvider(),
   DOGE: new DOGETxProvider(),
   LTC: new LTCTxProvider(),
+  BLK: new BLKTxProvider(),
   MATIC: new MATICTxProvider(),
   MATICMULTISIG: new MATICMULTISIGTxProvider(),
   MATICERC20: new MATICERC20TxProvider(),

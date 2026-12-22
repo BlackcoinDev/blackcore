@@ -1,6 +1,7 @@
 import { ArbDeriver } from './arb';
 import { BaseDeriver } from './base';
 import { BchDeriver } from './bch';
+import { BlkDeriver } from './blk';
 import { BtcDeriver } from './btc';
 import { DogeDeriver } from './doge';
 import { EthDeriver } from './eth';
@@ -19,6 +20,7 @@ const derivers: { [chain: string]: IDeriver } = {
   XRP: new XrpDeriver(),
   DOGE: new DogeDeriver(),
   LTC: new LtcDeriver(),
+  BLK: new BlkDeriver(),
   MATIC: new MaticDeriver(),
   ARB: new ArbDeriver(),
   BASE: new BaseDeriver(),

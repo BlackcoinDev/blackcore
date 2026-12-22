@@ -21,6 +21,11 @@ export const Paths = {
   LTC: {
     default: "m/44'/2'/"
   },
+  BLK: {
+    mainnet: "m/44'/10'/",
+    livenet: "m/44'/10'/",
+    default: "m/44'/1'/"
+  },
   MATIC: {
     default: "m/44'/60'/", // the official matic derivation path is 966 but users will expect address to be same as ETH
   },
