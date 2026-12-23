@@ -401,7 +401,18 @@ export const Utils = {
     return Object.values(collection).includes(value);
   },
 
-  getAddressCoin(address) {
+  getAddressCoin(address, chain?, network?) {
+    if (chain) {
+      const normalizedChain = chain.toLowerCase();
+      if (Bitcore_[normalizedChain]) {
+        try {
+          new Bitcore_[normalizedChain].Address(address, network);
+          return normalizedChain;
+        } catch {
+          return;
+        }
+      }
+    }
     try {
       new Bitcore_['btc'].Address(address);
       return 'btc';
@@ -430,9 +441,9 @@ export const Utils = {
     }
   },
 
-  translateAddress(address, coin) {
-    const origCoin = Utils.getAddressCoin(address);
-    const origAddress = new Bitcore_[origCoin].Address(address);
+  translateAddress(address, coin, origChain?, network?) {
+    const origCoin = Utils.getAddressCoin(address, origChain, network);
+    const origAddress = new Bitcore_[origCoin].Address(address, network);
     const origObj = origAddress.toObject();
 
     const result = Bitcore_[coin].Address.fromObject(origObj);
