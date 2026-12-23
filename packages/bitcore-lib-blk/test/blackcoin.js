@@ -1,10 +1,12 @@
 'use strict';
 
 const chai = require('chai');
+
 const expect = chai.expect;
 const should = chai.should();
 
 const bitcore = require('../');
+
 const Address = bitcore.Address;
 const Block = bitcore.Block;
 const BlockHeader = bitcore.BlockHeader;
@@ -102,6 +104,27 @@ describe('Blackcoin (bitcore-lib-blk)', function() {
       expect(Address.isValid(testBech32, 'testnet')).to.equal(true);
       expect(Address.isValid(testBech32, 'regtest')).to.equal(false);
       expect(Address.isValid(regTaproot, 'regtest')).to.equal(true);
+    });
+
+    it('accepts Base58 addresses starting with [bB]L[kK] (blackcoin-more#55)', function() {
+      const p2sh = 'bLkzP6W2Lrv9kMP5JdG7WRrPo52AMvYdWi';
+      const p2pkh = 'BLKZnbdxRAZCUtoPcVjZ6Q8RuS1XSKQtu9';
+      const blk1Base58 = 'BLK1uP3PzUihiqzVDKE8iLim3m4Ssx9NzJ';
+
+      expect(Address.isValid(p2sh, 'mainnet')).to.equal(true);
+      expect(Address.fromString(p2sh, 'livenet').type).to.equal(Address.PayToScriptHash);
+      expect(Script.fromAddress(p2sh).toHex()).to.equal('a91458143897566fdb5f2e7c67cff03244970d47d0be87');
+      expect(URI.isValid('blackcoin:' + p2sh)).to.equal(true);
+
+      expect(Address.isValid(p2pkh, 'mainnet')).to.equal(true);
+      expect(Address.fromString(p2pkh, 'livenet').type).to.equal(Address.PayToPublicKeyHash);
+      expect(Script.fromAddress(p2pkh).toHex()).to.equal('76a914ae163346fb3dc882322cb33174e2a73acf6caee388ac');
+      expect(URI.isValid('blackcoin:' + p2pkh)).to.equal(true);
+
+      expect(Address.isValid(blk1Base58, 'mainnet')).to.equal(true);
+      expect(Address.fromString(blk1Base58, 'livenet').type).to.equal(Address.PayToPublicKeyHash);
+      expect(Script.fromAddress(blk1Base58).toHex()).to.equal('76a914adfb95ee58934649ad5d4923edc5d59ed4dfe53b88ac');
+      expect(URI.isValid('blackcoin:' + blk1Base58)).to.equal(true);
     });
   });
 
@@ -452,14 +475,14 @@ describe('Blackcoin (bitcore-lib-blk)', function() {
 
     it('round-trips Taproot Address.toBuffer() and Address.fromBuffer() across all networks', function() {
       const hash32 = Buffer.alloc(32, 0x22);
-      [Networks.livenet, Networks.testnet, Networks.regtest].forEach((net) => {
+      for (const net of [Networks.livenet, Networks.testnet, Networks.regtest]) {
         const addr = Address.fromObject({ hash: hash32.toString('hex'), network: net, type: Address.PayToTaproot });
         const buf = addr.toBuffer();
         expect(buf.toString('utf8')).to.equal(addr.toString());
         const reparsed = Address.fromBuffer(buf, net);
         expect(reparsed.toString()).to.equal(addr.toString());
         expect(reparsed.isPayToTaproot()).to.equal(true);
-      });
+      }
     });
 
     it('evaluates BIP342 OP_SUCCESSx before malformed trailing bytes in verifyWitnessProgram()', function() {
