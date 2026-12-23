@@ -290,4 +290,20 @@ describe('Chain BLK', function() {
       config.allowRegtest = origAllowRegtest;
     }
   });
+
+  it('estimates P2SH multisig input sizes accurately for OP_PUSHDATA1, OP_PUSHDATA2, and 3-byte varints', function() {
+    const blk = ChainService.get('blk') as BlkChain;
+    const p2sh22 = blk.getEstimatedSizeForSingleInput({ addressType: 'P2SH', requiredSignatures: 2, walletN: 2 });
+    const p2sh23 = blk.getEstimatedSizeForSingleInput({ addressType: 'P2SH', requiredSignatures: 2, walletN: 3 });
+    const p2sh33 = blk.getEstimatedSizeForSingleInput({ addressType: 'P2SH', requiredSignatures: 3, walletN: 3 });
+    const p2sh35 = blk.getEstimatedSizeForSingleInput({ addressType: 'P2SH', requiredSignatures: 3, walletN: 5 });
+    const p2sh88 = blk.getEstimatedSizeForSingleInput({ addressType: 'P2SH', requiredSignatures: 8, walletN: 8 });
+    const p2sh1515 = blk.getEstimatedSizeForSingleInput({ addressType: 'P2SH', requiredSignatures: 15, walletN: 15 });
+    expect(p2sh22).to.be.at.least(259);
+    expect(p2sh23).to.be.at.least(297);
+    expect(p2sh33).to.be.at.least(370);
+    expect(p2sh35).to.be.at.least(438);
+    expect(p2sh88).to.be.at.least(906);
+    expect(p2sh1515).to.be.at.least(1655);
+  });
 });

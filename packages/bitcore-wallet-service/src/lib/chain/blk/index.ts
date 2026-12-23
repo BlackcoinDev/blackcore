@@ -89,6 +89,29 @@ export class BlkChain extends BtcChain implements IChain {
     }
   }
 
+  getEstimatedSizeForSingleInput(txp, opts = { conservativeEstimation: false }) {
+    const est = super.getEstimatedSizeForSingleInput(txp, opts);
+    if (txp.addressType === 'P2SH') {
+      // BtcChain uses a flat 46B overhead for P2SH multisig, which undercounts
+      // OP_PUSHDATA1 (+1B for redeemScript > 75B), OP_PUSHDATA2 (+2B for
+      // redeemScript > 255B, i.e. n >= 8), and 3B scriptSig varint (+2B when
+      // scriptSig > 252B), causing exact 100 sat/B fees to fall below
+      // Blackcoin's consensus min fee (bad-txns-fee-not-enough).
+      const m = txp.requiredSignatures || 1;
+      const n = txp.walletN || 1;
+      const redeemScriptLen = 3 + n * 34;
+      const redeemPushLen = redeemScriptLen > 255 ? 3 : redeemScriptLen > 75 ? 2 : 1;
+      const scriptSigLen = 1 + m * 73 + redeemPushLen + redeemScriptLen;
+      const varintLen = scriptSigLen > 252 ? 3 : 1;
+      const exactInputSize = 32 + 4 + varintLen + scriptSigLen + 4;
+      return Math.max(
+        est,
+        exactInputSize + this.getInputSizeSafetyMargin({ conservativeEstimation: opts.conservativeEstimation })
+      );
+    }
+    return est;
+  }
+
   getEstimatedFee(txp, opts) {
     $.checkState(Utils.isNumber(txp.feePerKb), 'Failed state: txp.feePerKb is not a number at <getEstimatedFee()>');
     let fee;
