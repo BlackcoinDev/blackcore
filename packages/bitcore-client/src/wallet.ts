@@ -27,7 +27,7 @@ import { ParseApiStream } from './stream-util';
 import { StorageType } from './types/storage';
 import { BumpTxFeeType, IWallet, KeyImport } from './types/wallet';
 
-const { PrivateKey, HDPrivateKey } = BitcoreLib;
+const { PrivateKey } = BitcoreLib;
 const chainLibs = {
   BTC: BitcoreLib,
   BCH: BitcoreLibCash,
@@ -43,6 +43,15 @@ const chainLibs = {
   XRP: xrpl,
   SOL: { SolKit, SolanaProgram }
 };
+
+function getHdKeyLib(chain: string) {
+  const lib = chainLibs[chain];
+  const hd = lib?.HDPrivateKey;
+  if (hd?.fromSeed && hd.prototype?.derive && hd.prototype?.toObjectWithBufferPrivateKey) {
+    return lib;
+  }
+  return BitcoreLib;
+}
 const CURRENT_WALLET_VERSION = 2;
 
 const baseUrls = {
@@ -181,15 +190,19 @@ export class Wallet {
     addressType = AddressTypes[chain]?.[addressType] || 'pubkeyhash';
 
     // Generate wallet private keys
+    const lib = getHdKeyLib(chain);
     let hdPrivKey;
     let mnemonic;
     if (xpriv) {
-      hdPrivKey = new HDPrivateKey(xpriv, network);
+      hdPrivKey = new lib.HDPrivateKey(xpriv, network);
     } else {
       mnemonic = new Mnemonic(phrase);
       const algo = Constants.ALGOS_BY_CHAIN[chain] || Constants.ALGOS_BY_CHAIN['default'];
       const keyType = Constants.ALGO_TO_KEY_TYPE[algo];
-      hdPrivKey = mnemonic.toHDPrivateKey('', network).derive(Deriver.pathFor(chain, network), keyType);
+      const baseHd = lib.HDPrivateKey.fromSeed && keyType !== 'ed25519'
+        ? lib.HDPrivateKey.fromSeed(mnemonic.toSeed(''), network)
+        : mnemonic.toHDPrivateKey('', network);
+      hdPrivKey = baseHd.derive(Deriver.pathFor(chain, network), keyType);
     }
     const privKeyObj = hdPrivKey.toObjectWithBufferPrivateKey();
 
@@ -202,7 +215,7 @@ export class Wallet {
     const encryptionKey = Encryption.encryptEncryptionKey(walletEncryptionKey, password); // stored, password-wrapped
 
     // Encrypt privKeyObj.privateKey & privKeyObj.xprivkey
-    const xprivBuffer = BitcoreLib.encoding.Base58Check.decode(privKeyObj.xprivkey);
+    const xprivBuffer = lib.encoding.Base58Check.decode(privKeyObj.xprivkey);
     privKeyObj.xprivkey = Encryption.encryptBuffer(xprivBuffer, pubKey, walletEncryptionKey).toString('hex');
     privKeyObj.privateKey = Encryption.encryptBuffer(privKeyObj.privateKey, pubKey, walletEncryptionKey).toString('hex');
 
