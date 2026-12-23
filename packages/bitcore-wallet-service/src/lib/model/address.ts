@@ -73,9 +73,7 @@ export class Address {
     x.publicKeys = opts.publicKeys;
     x.coin = opts.chain;
     x.chain = opts.chain;
-    x.network = Address.Bitcore[opts.chain]
-      ? Address.Bitcore[opts.chain].Address(x.address).toObject().network
-      : opts.network;
+    x.network = Utils.resolveAddressNetwork(opts.chain, x.address, opts.network);
     x.type = opts.type || Constants.SCRIPT_TYPES.P2SH;
     x.hasActivity = undefined;
     x.beRegistered = null;

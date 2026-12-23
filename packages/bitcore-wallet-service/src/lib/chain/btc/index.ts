@@ -953,8 +953,20 @@ export class BtcChain implements IChain {
       toString?: (cashAddr: boolean) => string;
     } = {};
     try {
-      addr = new A(inaddr);
+      if (wallet.network === 'regtest' && Utils.hasDistinctRegtestEncoding(wallet.chain)) {
+        addr = new A(inaddr, wallet.network);
+      } else {
+        addr = new A(inaddr);
+      }
     } catch {
+      if (wallet.network === 'regtest' && Utils.hasDistinctRegtestEncoding(wallet.chain)) {
+        try {
+          new A(inaddr);
+        } catch {
+          throw Errors.INVALID_ADDRESS;
+        }
+        throw Errors.INCORRECT_ADDRESS_NETWORK;
+      }
       throw Errors.INVALID_ADDRESS;
     }
     if (!this._isCorrectNetwork(wallet, addr)) {
@@ -966,7 +978,11 @@ export class BtcChain implements IChain {
   protected _isCorrectNetwork(wallet, addr) {
     const addrNetwork = Utils.getNetworkName(wallet.chain, addr.network.toString());
     const walNetwork = wallet.network;
-    if (Utils.getNetworkType(addrNetwork) === 'testnet' && walNetwork === 'regtest') {
+    if (
+      !Utils.hasDistinctRegtestEncoding(wallet.chain) &&
+      Utils.getNetworkType(addrNetwork) === 'testnet' &&
+      walNetwork === 'regtest'
+    ) {
       return !!config.allowRegtest;
     }
     return addrNetwork === walNetwork;

@@ -1357,7 +1357,8 @@ export class WalletService implements IWalletService {
           return cb(new ClientError('The wallet you are trying to join was created for a different chain'));
         }
 
-        if (!Utils.compareNetworks(wallet.network, xPubKey.network.name, wallet.chain)) {
+        xPubKey = Utils.parseXPubKeyForNetwork(wallet.chain, opts.xPubKey, wallet.network);
+        if (!xPubKey) {
           return cb(new ClientError('The wallet you are trying to join was created for a different network'));
         }
 
@@ -2112,14 +2113,8 @@ export class WalletService implements IWalletService {
         }
 
         const address = opts.addresses[0];
-        const A = Bitcore_[wallet.chain].Address;
-        let addrObj: { network?: { name?: string } } = {};
-        try {
-          addrObj = new A(address);
-        } catch {
-          return cb(null, []);
-        }
-        if (!Utils.compareNetworks(addrObj.network.name.toLowerCase(), wallet.network.toLowerCase(), wallet.chain)) {
+        const addrObj = Utils.parseAddress(wallet.chain, address, wallet.network);
+        if (!addrObj || !Utils.compareNetworks(addrObj.network.name.toLowerCase(), wallet.network.toLowerCase(), wallet.chain)) {
           return cb(null, []);
         }
 

@@ -439,13 +439,76 @@ export const Utils = {
     return coin == 'bch' ? result.toLegacyAddress() : result.toString();
   },
 
+  hasDistinctRegtestEncoding(chain) {
+    const lib = Bitcore_[chain];
+    const testNet = lib?.Networks?.get('testnet');
+    const regNet = lib?.Networks?.get('regtest');
+    if (!testNet || !regNet) return false;
+    return testNet.xpubkey !== regNet.xpubkey;
+  },
+
   compareNetworks(network1, network2, chain) {
     network1 = network1 ? Utils.getNetworkName(chain, network1.toLowerCase()) : null;
     network2 = network2 ? Utils.getNetworkName(chain, network2.toLowerCase()) : null;
 
     if (network1 == network2) return true;
-    if (Config.allowRegtest && ['testnet', 'regtest'].includes(Utils.getNetworkType(network1)) && ['testnet', 'regtest'].includes(Utils.getNetworkType(network2))) return true;
+    if (
+      Config.allowRegtest &&
+      !Utils.hasDistinctRegtestEncoding(chain) &&
+      ['testnet', 'regtest'].includes(Utils.getNetworkType(network1)) &&
+      ['testnet', 'regtest'].includes(Utils.getNetworkType(network2))
+    ) {
+      return true;
+    }
     return false;
+  },
+
+  parseAddress(chain, address, network?) {
+    const A = Bitcore_[chain]?.Address;
+    if (!A) return null;
+    if (network) {
+      try {
+        return new A(address, network);
+      } catch {
+        if (network === 'regtest' && Utils.hasDistinctRegtestEncoding(chain)) {
+          return null;
+        }
+        // Fall back to prefix inference (e.g. testnet3/testnet4 aliases)
+      }
+    }
+    try {
+      return new A(address);
+    } catch {
+      return null;
+    }
+  },
+
+  resolveAddressNetwork(chain, address, network?) {
+    const A = Bitcore_[chain]?.Address;
+    if (!A) return network;
+    if (network === 'regtest') {
+      new A(address, network);
+      return network;
+    }
+    return new A(address).toObject().network;
+  },
+
+  parseXPubKeyForNetwork(chain, xPubKeyStr, expectedNetwork) {
+    const lib = Bitcore_[chain] || BitcoreLib;
+    if (expectedNetwork === 'regtest' && Utils.hasDistinctRegtestEncoding(chain)) {
+      try {
+        const regParsed = lib.HDPublicKey(xPubKeyStr, expectedNetwork);
+        return regParsed.network?.name === expectedNetwork ? regParsed : null;
+      } catch {
+        return null;
+      }
+    }
+    const parsed = lib.HDPublicKey(xPubKeyStr);
+    if (parsed.network == null) return null;
+    if (Utils.compareNetworks(expectedNetwork, parsed.network.name, chain)) {
+      return parsed;
+    }
+    return null;
   },
 
   // Good for going from generic 'testnet' to specific 'testnet3', 'sepolia', etc
