@@ -218,5 +218,76 @@ describe('Chain BLK', function() {
 
     const btcLiveErr = await runJoin('btc', 'regtest', btcLiveXpub);
     expect(btcLiveErr?.message).to.equal('The wallet you are trying to join was created for a different network');
+
+    // All 8 non-UTXO chains must work through joinWallet without throwing TypeError
+    for (const chain of ['eth', 'matic', 'arb', 'base', 'op', 'arc', 'xrp', 'sol']) {
+      const nonUtxoErr = await runJoin(chain, 'livenet', btcLiveXpub);
+      expect(nonUtxoErr?.message, `chain=${chain}`).to.equal('Bad request');
+    }
+
+    // With allowRegtest=true, BLK must still reject testnet tpub and tblk addresses
+    const origAllowRegtest = config.allowRegtest;
+    config.allowRegtest = true;
+    try {
+      expect(Utils.compareNetworks('regtest', 'testnet', 'blk')).to.equal(false);
+      expect(Utils.compareNetworks('regtest', 'testnet', 'btc')).to.equal(true);
+      const blkTestWithAllow = await runJoin('blk', 'regtest', btcTestXpub);
+      expect(blkTestWithAllow?.message).to.equal('The wallet you are trying to join was created for a different network');
+      const blkRegWithAllow = await runJoin('blk', 'regtest', blkRegXpub);
+      expect(blkRegWithAllow?.message).to.equal('Bad request');
+      expect(Utils.parseAddress('blk', 'tblk1qcrh3yqn4nlleplcez2yndq2ry8h9ncg3ldtse6', 'regtest')).to.equal(null);
+      expect(Utils.parseAddress('blk', 'blrt1qdavt4j2sd7dlhqsavtnfxvzppw6k7qy96c082t', 'regtest')?.network?.name).to.equal('regtest');
+    } finally {
+      config.allowRegtest = origAllowRegtest;
+    }
+  });
+
+  it('keeps valid BLK SegWit/Taproot/P2SH receipts in _normalizeTxHistory', async function() {
+    const pk = new BitcoreLibBlk.PrivateKey('regtest');
+    const p2wpkh = pk.toAddress('regtest', BitcoreLibBlk.Address.PayToWitnessPublicKeyHash).toString();
+    const p2tr = pk.toAddress('regtest', BitcoreLibBlk.Address.PayToTaproot).toString();
+    const p2sh = BitcoreLibBlk.Address.createMultisig([pk.publicKey], 1, 'regtest').toString();
+    const p2pkh = pk.toAddress('regtest', BitcoreLibBlk.Address.PayToPublicKeyHash).toString();
+    const svc = Object.create(WalletService.prototype) as any;
+    const txs = [
+      { txid: '1'.repeat(64), category: 'receive', address: p2wpkh, satoshis: 10000, height: 100, time: 1 },
+      { txid: '2'.repeat(64), category: 'receive', address: p2wpkh, satoshis: 9799, height: 100, time: 1 },
+      { txid: '3'.repeat(64), category: 'receive', address: p2tr, satoshis: 11000, height: 100, time: 1 },
+      { txid: '4'.repeat(64), category: 'receive', address: p2tr, satoshis: 10999, height: 100, time: 1 },
+      { txid: '5'.repeat(64), category: 'receive', address: p2sh, satoshis: 18000, height: 100, time: 1 },
+      { txid: '6'.repeat(64), category: 'receive', address: p2sh, satoshis: 17999, height: 100, time: 1 },
+      { txid: '7'.repeat(64), category: 'receive', address: p2pkh, satoshis: 18200, height: 100, time: 1 },
+      { txid: '8'.repeat(64), category: 'receive', address: p2pkh, satoshis: 18199, height: 100, time: 1 }
+    ];
+    const dustFn = (o: any) => ChainService.getDustThresholdForUtxo('blk', o);
+    const out: any[] = await new Promise((resolve, reject) =>
+      svc._normalizeTxHistory('w1', txs, dustFn, 120, (err, res) => (err ? reject(err) : resolve(res)))
+    );
+    const kept = out.map(t => t.txid[0]);
+    expect(kept).to.deep.equal(['1', '3', '5', '7']);
+    for (const tx of out) {
+      expect(tx.dust).to.equal(false);
+    }
+  });
+
+  it('rejects tblk and accepts blrt/shared Base58 in validateAddress for BLK regtest with allowRegtest=true', function() {
+    const origAllowRegtest = config.allowRegtest;
+    config.allowRegtest = true;
+    try {
+      const blk = ChainService.get('blk');
+      const regWallet: any = { chain: 'blk', network: 'regtest' };
+      const pk = new BitcoreLibBlk.PrivateKey('regtest');
+      const regBase58 = pk.toAddress('regtest', BitcoreLibBlk.Address.PayToPublicKeyHash).toString();
+      const tblkAddr = 'tblk1qcrh3yqn4nlleplcez2yndq2ry8h9ncg3ldtse6';
+      const blrtAddr = 'blrt1qdavt4j2sd7dlhqsavtnfxvzppw6k7qy96c082t';
+
+      expect(() => blk.validateAddress(regWallet, blrtAddr, {})).to.not.throw();
+      expect(() => blk.validateAddress(regWallet, regBase58, {})).to.not.throw();
+      expect(() => blk.validateAddress(regWallet, tblkAddr, {})).to.throw('Incorrect address network');
+      expect(() => blk.validateAddress(regWallet, 'blk1qvyq0cc6rahyvsazfdje0twl7ez82ndmulk8xj6', {})).to.throw('Incorrect address network');
+      expect(() => blk.validateAddress(regWallet, 'not-an-address', {})).to.throw('Invalid address');
+    } finally {
+      config.allowRegtest = origAllowRegtest;
+    }
   });
 });
