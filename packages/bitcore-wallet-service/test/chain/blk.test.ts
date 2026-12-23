@@ -1,13 +1,14 @@
 'use strict';
 
 import { expect } from 'chai';
-import { BitcoreLibBlk } from '@bitpay-labs/crypto-wallet-core';
+import { BitcoreLib, BitcoreLibBlk } from '@bitpay-labs/crypto-wallet-core';
 import { ChainService } from '../../src/lib/chain';
 import { BlkChain } from '../../src/lib/chain/blk';
 import { BlockChainExplorer } from '../../src/lib/blockchainexplorer';
 import { Common } from '../../src/lib/common';
 import { Address } from '../../src/lib/model/address';
 import { TxProposal } from '../../src/lib/model/txproposal';
+import { WalletService } from '../../src/lib/server';
 import config from '../../src/config';
 
 const { Constants, Defaults, Utils } = Common;
@@ -173,5 +174,49 @@ describe('Chain BLK', function() {
     expect(config.blockchainExplorerOpts.blk.testnet).to.exist;
     expect(() => BlockChainExplorer({ chain: 'blk', network: 'livenet' })).to.not.throw();
     expect(() => BlockChainExplorer({ chain: 'blk', network: 'testnet' })).to.not.throw();
+  });
+
+  it('accepts BLK regtest xpub in joinWallet while rejecting mismatched networks', async function() {
+    const runJoin = (chain: string, walletNetwork: string, xPubKey: string) =>
+      new Promise<any>(resolve => {
+        const svc = Object.create(WalletService.prototype) as any;
+        svc._runLocked = (_cb, fn) => fn(resolve);
+        svc._upgradeNeeded = () => false;
+        svc._verifySignature = () => false;
+        svc.storage = {
+          fetchWallet: (_id, cb) => cb(null, {
+            id: 'w1',
+            chain,
+            network: walletNetwork,
+            derivationStrategy: 'BIP44',
+            n: 1,
+            copayers: [],
+            pubKey: new BitcoreLib.PrivateKey().toPublicKey().toString()
+          })
+        };
+        const reqPub = new BitcoreLib.PrivateKey().toPublicKey().toString();
+        svc.joinWallet({
+          walletId: 'w1',
+          name: 'me',
+          chain,
+          coin: chain,
+          xPubKey,
+          requestPubKey: reqPub,
+          copayerSignature: '00'
+        }, resolve);
+      });
+
+    const blkRegXpub = new BitcoreLibBlk.HDPrivateKey('regtest').hdPublicKey.toString();
+    const btcLiveXpub = new BitcoreLib.HDPrivateKey('livenet').hdPublicKey.toString();
+    const btcTestXpub = new BitcoreLib.HDPrivateKey('testnet').hdPublicKey.toString();
+
+    const blkRegErr = await runJoin('blk', 'regtest', blkRegXpub);
+    expect(blkRegErr?.message).to.not.equal('The wallet you are trying to join was created for a different network');
+
+    const blkTestErr = await runJoin('blk', 'regtest', btcTestXpub);
+    expect(blkTestErr?.message).to.equal('The wallet you are trying to join was created for a different network');
+
+    const btcLiveErr = await runJoin('btc', 'regtest', btcLiveXpub);
+    expect(btcLiveErr?.message).to.equal('The wallet you are trying to join was created for a different network');
   });
 });

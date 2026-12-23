@@ -81,4 +81,34 @@ describe('Wallet BLK support', function() {
       expect(pair[1]).to.match(/^blrt1q/);
     }
   });
+
+  it('keeps Wallet.create working for BTC, BCH, LTC, and DOGE', async function() {
+    const phrase = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+    for (const chain of ['BTC', 'BCH', 'LTC', 'DOGE']) {
+      const wallets = new Map<string, any>();
+      const storage = {
+        loadWallet: async ({ name }) => wallets.get(name) || null,
+        saveWallet: async ({ wallet }) => { wallets.set(wallet.name, wallet); },
+        addKeys: async () => {},
+        addKeysSafe: async () => {},
+        updateWallet: async () => {}
+      } as any;
+      const origWrite = process.stdout.write;
+      process.stdout.write = (() => true) as any;
+      try {
+        const wallet = await Wallet.create({
+          name: `compat-${chain.toLowerCase()}`,
+          chain,
+          network: 'mainnet',
+          phrase,
+          password: 'pw',
+          storage,
+          baseUrl: 'http://127.0.0.1:0/api'
+        } as any);
+        expect(wallet.xPubKey).to.be.a('string').and.not.empty;
+      } finally {
+        process.stdout.write = origWrite;
+      }
+    }
+  });
 });
