@@ -311,7 +311,7 @@ BlockHeader.prototype.validTimestamp = function validTimestamp() {
  * @returns {Boolean} - If the proof-of-work hash satisfies the target difficulty
  */
 BlockHeader.prototype.validProofOfWork = function validProofOfWork() {
-  const pow = new BN(BufferReader(Hash.scrypt(this.toBuffer())).readReverse().toString('hex'), 'hex');
+  const pow = new BN(BufferReader(this._getHash()).readReverse().toString('hex'), 'hex');
   const target = this.getTargetDifficulty();
 
   if (pow.cmp(target) > 0) {

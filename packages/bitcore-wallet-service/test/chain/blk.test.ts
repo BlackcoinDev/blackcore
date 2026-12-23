@@ -45,10 +45,82 @@ describe('Chain BLK', function() {
     expect(Utils.getAddressCoin('tblk1qcrh3yqn4nlleplcez2yndq2ry8h9ncg3ldtse6')).to.equal('blk');
     expect(Utils.getAddressCoin('blrt1qdavt4j2sd7dlhqsavtnfxvzppw6k7qy96c082t')).to.equal('blk');
     expect(Utils.getAddressCoin('blrt1pfwxjqvtt4tcxrtdluukfmy2dv7xd2qzdfy6kajv5nwn4yam3wxkqdqgqm0')).to.equal('blk');
-    // Limitation: testnet/regtest Base58 prefixes (111/196) are shared with BTC/LTC,
-    // so single-arg getAddressCoin() matches 'btc' first; pass chain/network explicitly instead.
+    // Without chain/network context, shared testnet/regtest Base58 prefixes (111/196) match 'btc' first.
     expect(Utils.getAddressCoin('n4Pwd9oG5Y5tRnPbX84J95tRJhMeJHvcrK')).to.equal('btc');
     expect(Utils.getAddressCoin('2N2hsoyTGgVVX7WvC5u1EB3QbuQ6LPaVL8r')).to.equal('btc');
+    // With explicit chain/network context, BLK testnet/regtest Base58 addresses resolve to 'blk'.
+    expect(Utils.getAddressCoin('n4Pwd9oG5Y5tRnPbX84J95tRJhMeJHvcrK', 'blk', 'testnet')).to.equal('blk');
+    expect(Utils.getAddressCoin('n4Pwd9oG5Y5tRnPbX84J95tRJhMeJHvcrK', 'blk', 'regtest')).to.equal('blk');
+    expect(Utils.getAddressCoin('2N2hsoyTGgVVX7WvC5u1EB3QbuQ6LPaVL8r', 'blk', 'regtest')).to.equal('blk');
+    expect(Utils.translateAddress('n4Pwd9oG5Y5tRnPbX84J95tRJhMeJHvcrK', 'blk', 'blk', 'regtest'))
+      .to.equal('n4Pwd9oG5Y5tRnPbX84J95tRJhMeJHvcrK');
+  });
+
+  it('preserves regtest network in Address.create for BLK Base58 addresses', function() {
+    const pk = new BitcoreLibBlk.PrivateKey('regtest');
+    const regP2pkh = pk.toAddress('regtest', BitcoreLibBlk.Address.PayToPublicKeyHash).toString();
+    const regP2sh = BitcoreLibBlk.Address.createMultisig([pk.publicKey], 1, 'regtest').toString();
+
+    const a1 = Address.create({ chain: 'blk', network: 'regtest', address: regP2pkh, type: 'P2PKH' });
+    const a2 = Address.create({ chain: 'blk', network: 'regtest', address: regP2sh, type: 'P2SH' });
+    expect(a1.network).to.equal('regtest');
+    expect(a2.network).to.equal('regtest');
+  });
+
+  it('applies per-script Blackcoin dust thresholds in checkDust, UTXO helper, change threshold, and getEstimatedFee', function() {
+    const blk = ChainService.get('blk') as BlkChain;
+    const pk = new BitcoreLibBlk.PrivateKey('regtest');
+    const p2pkh = pk.toAddress('regtest', BitcoreLibBlk.Address.PayToPublicKeyHash).toString();
+    const p2sh = BitcoreLibBlk.Address.createMultisig([pk.publicKey], 1, 'regtest').toString();
+    const p2wpkh = pk.toAddress('regtest', BitcoreLibBlk.Address.PayToWitnessPublicKeyHash).toString();
+    const p2wsh = BitcoreLibBlk.Address.fromScript(
+      new BitcoreLibBlk.Script().add(0).add(Buffer.alloc(32)),
+      'regtest'
+    ).toString();
+    const p2tr = pk.toAddress('regtest', BitcoreLibBlk.Address.PayToTaproot).toString();
+
+    expect(blk.checkDust({ toAddress: p2wpkh, amount: 9800 })).to.be.undefined;
+    expect(blk.checkDust({ toAddress: p2wpkh, amount: 9799 })).to.exist;
+    expect(blk.checkDust({ toAddress: p2wsh, amount: 11000 })).to.be.undefined;
+    expect(blk.checkDust({ toAddress: p2wsh, amount: 10999 })).to.exist;
+    expect(blk.checkDust({ toAddress: p2tr, amount: 11000 })).to.be.undefined;
+    expect(blk.checkDust({ toAddress: p2tr, amount: 10999 })).to.exist;
+    expect(blk.checkDust({ toAddress: p2sh, amount: 18000 })).to.be.undefined;
+    expect(blk.checkDust({ toAddress: p2sh, amount: 17999 })).to.exist;
+    expect(blk.checkDust({ toAddress: p2pkh, amount: 18200 })).to.be.undefined;
+    expect(blk.checkDust({ toAddress: p2pkh, amount: 18199 })).to.exist;
+    expect(blk.checkDust({ script: '6a04deadbeef', amount: 0 })).to.be.undefined;
+
+    expect(blk.getDustThresholdForUtxo({
+      address: p2wpkh,
+      scriptPubKey: BitcoreLibBlk.Script.fromAddress(p2wpkh).toHex()
+    })).to.equal(9800);
+    expect(blk.getDustThresholdForUtxo({
+      address: p2tr,
+      scriptPubKey: BitcoreLibBlk.Script.fromAddress(p2tr).toHex()
+    })).to.equal(11000);
+    expect(blk.getChangeDustThreshold({ addressType: 'P2WPKH', changeAddress: { address: p2wpkh } })).to.equal(9800);
+    expect(blk.getChangeDustThreshold({ addressType: 'P2TR', changeAddress: { address: p2tr } })).to.equal(11000);
+
+    // Low feePerKb floor uses per-script threshold (9,800 P2WPKH / 11,000 P2TR), not flat 18,200
+    expect(blk.getEstimatedFee({
+      feePerKb: 1000,
+      inputs: [{ satoshis: 500000 }],
+      outputs: [{ toAddress: p2wpkh, amount: 100000 }],
+      changeAddress: { address: p2wpkh },
+      addressType: 'P2WPKH',
+      walletM: 1,
+      walletN: 1
+    }, {})).to.equal(9800);
+    expect(blk.getEstimatedFee({
+      feePerKb: 1000,
+      inputs: [{ satoshis: 500000 }],
+      outputs: [{ toAddress: p2tr, amount: 100000 }],
+      changeAddress: { address: p2tr },
+      addressType: 'P2TR',
+      walletM: 1,
+      walletN: 1
+    }, {})).to.equal(11000);
   });
 
   it('builds a v2 BitcoreLibBlk transaction from a BLK TxProposal', function() {

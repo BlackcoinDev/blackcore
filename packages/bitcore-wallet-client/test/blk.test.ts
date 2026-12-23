@@ -2,6 +2,7 @@
 
 import { expect } from 'chai';
 import { BitcoreLibBlk } from '@bitpay-labs/crypto-wallet-core';
+import { API } from '../src/lib/api';
 import { Utils } from '../src/lib/common';
 import { Key } from '../src/lib/key';
 import { Verifier } from '../src/lib/verifier';
@@ -101,5 +102,120 @@ describe('BLK (Blackcoin) BWC support', function() {
       fee: 14100
     });
     expect(tx.version).to.equal(2);
+  });
+
+  it('serializes BLK regtest extended keys with livenet xpub/xprv bytes', function() {
+    const regCreds = key.createCredentials(null, { coin: 'blk', chain: 'blk', network: 'regtest', account: 0, n: 1 });
+    expect(regCreds.xPubKey).to.match(/^xpub/);
+    expect(() => new BitcoreLibBlk.HDPublicKey(regCreds.xPubKey, 'regtest')).to.not.throw();
+
+    const testCreds = key.createCredentials(null, { coin: 'blk', chain: 'blk', network: 'testnet', account: 0, n: 1 });
+    expect(testCreds.xPubKey).to.match(/^tpub/);
+    expect(() => new BitcoreLibBlk.HDPublicKey(testCreds.xPubKey, 'testnet')).to.not.throw();
+  });
+
+  it('recovers BLK P2WPKH, P2TR, and P2WSH addressType in serverAssistedImport', async function() {
+    const words = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+    const blkKey = new Key({ seedData: words, seedType: 'mnemonic' });
+    const blkSingle = blkKey.createCredentials(null, { coin: 'blk', chain: 'blk', network: 'livenet', account: 0, n: 1 });
+    const blkMulti = blkKey.createCredentials(null, { coin: 'blk', chain: 'blk', network: 'livenet', account: 0, m: 2, n: 2 });
+    const otherKey = new Key({ seedType: 'new' });
+    let existCalls = 0;
+    const makeFakeClient = () => ({
+      baseUrl: 'http://127.0.0.1:0/bws/api',
+      transports: [],
+      log: null,
+      emit: () => {},
+      request: {
+        setCredentials: () => {},
+        post: async (_url: string, _body: any) => {
+          existCalls++;
+          return { body: existCalls === 1 ? [blkSingle.copayerId, blkMulti.copayerId] : [] };
+        }
+      },
+      bulkClient: {
+        getStatusAll: async (credsList: any[]) => {
+          const singleCreds = credsList.find(c => c.chain === 'blk' && c.network === 'livenet' && c.n === 1);
+          const multiCreds = credsList.find(c => c.chain === 'blk' && c.network === 'livenet' && c.n === 2);
+          const otherCreds = otherKey.createCredentials(null, { coin: 'blk', chain: 'blk', network: 'livenet', account: 0, m: 2, n: 2 });
+          const makeSingle = (id: string, addressType: string) => ({
+            success: true,
+            status: {
+              preferences: {},
+              wallet: {
+                id,
+                name: id,
+                m: 1,
+                n: 1,
+                status: 'complete',
+                addressType,
+                copayers: [{
+                  id: singleCreds.copayerId,
+                  name: 'me',
+                  xPubKey: singleCreds.xPubKey,
+                  requestPubKey: singleCreds.requestPubKey,
+                  requestPubKeys: [{ key: singleCreds.requestPubKey, signature: 'sig' }]
+                }]
+              }
+            }
+          });
+          const makeMulti = (id: string, addressType: string) => ({
+            success: true,
+            status: {
+              preferences: {},
+              wallet: {
+                id,
+                name: id,
+                m: 2,
+                n: 2,
+                status: 'complete',
+                addressType,
+                copayers: [
+                  {
+                    id: multiCreds.copayerId,
+                    name: 'me',
+                    xPubKey: multiCreds.xPubKey,
+                    requestPubKey: multiCreds.requestPubKey,
+                    requestPubKeys: [{ key: multiCreds.requestPubKey, signature: 'sig' }]
+                  },
+                  {
+                    id: otherCreds.copayerId,
+                    name: 'peer',
+                    xPubKey: otherCreds.xPubKey,
+                    requestPubKey: otherCreds.requestPubKey,
+                    requestPubKeys: [{ key: otherCreds.requestPubKey, signature: 'sig' }]
+                  }
+                ]
+              }
+            }
+          });
+          return [
+            makeSingle('blk-p2wpkh', 'P2WPKH'),
+            makeSingle('blk-p2tr', 'P2TR'),
+            makeMulti('blk-p2wsh', 'P2WSH')
+          ];
+        }
+      }
+    });
+
+    const origClone = API.clone;
+    const fakeClient: any = makeFakeClient();
+    (API as any).clone = () => {
+      const c = new API({ baseUrl: fakeClient.baseUrl, doNotVerifyPayPro: true });
+      (c as any).request = fakeClient.request;
+      (c as any).bulkClient = fakeClient.bulkClient;
+      (c as any)._processStatus = () => {};
+      return c;
+    };
+    try {
+      const apiClient = new API({ baseUrl: fakeClient.baseUrl, doNotVerifyPayPro: true });
+      const res = await API.serverAssistedImport({ words }, apiClient);
+      const byId = Object.fromEntries(res.clients.map(c => [c.credentials.walletId, c.credentials.addressType]));
+      expect(byId['blk-p2wpkh']).to.equal('P2WPKH');
+      expect(byId['blk-p2tr']).to.equal('P2TR');
+      expect(byId['blk-p2wsh']).to.equal('P2WSH');
+    } finally {
+      (API as any).clone = origClone;
+    }
   });
 });

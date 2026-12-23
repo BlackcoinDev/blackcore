@@ -79,6 +79,56 @@ describe('BlockHeader (Blackcoin)', function() {
     bh.hash.should.equal(bhNoFlags.hash);
     bh.toBuffer().length.should.equal(80);
     bh.toRaw().length.should.equal(84);
+
+    // validProofOfWork() must use double-SHA256 (matching _getHash) for version > 6
+    const maxTargetBits = 0x207fffff; // regtest easy target
+    const validV7 = new BlockHeader({
+      version: 7,
+      prevHash: MAINNET_GENESIS.prevHash,
+      merkleRoot: MAINNET_GENESIS.merkleRoot,
+      time: 1700000000,
+      bits: maxTargetBits,
+      nonce: 1,
+      flags: 0
+    });
+    // Confirm the test header distinguishes sha256d vs scrypt
+    const shaHash = Hash.sha256sha256(validV7.toBuffer());
+    const scryptHash = Hash.scrypt(validV7.toBuffer());
+    shaHash.equals(scryptHash).should.equal(false);
+    // Find a nonce where sha256d <= target (0x1f00ffff) or verify mismatch directly against target
+    const target = validV7.getTargetDifficulty();
+    const shaPow = new (bitcore.crypto.BN)(BufferReader(shaHash).readReverse().toString('hex'), 'hex');
+    validV7.validProofOfWork().should.equal(shaPow.cmp(target) <= 0);
+
+    // Mine a tiny v7 header where sha256d meets 0x2000ffff (fast ~1/256) and scrypt does not
+    let nonce = 0;
+    let foundPass = false;
+    let foundFail = false;
+    while ((!foundPass || !foundFail) && nonce < 20000) {
+      const candidate = new BlockHeader({
+        version: 7,
+        prevHash: MAINNET_GENESIS.prevHash,
+        merkleRoot: MAINNET_GENESIS.merkleRoot,
+        time: 1700000000,
+        bits: 0x200fffff,
+        nonce,
+        flags: 0
+      });
+      const candTarget = candidate.getTargetDifficulty();
+      const sPow = new (bitcore.crypto.BN)(BufferReader(Hash.sha256sha256(candidate.toBuffer())).readReverse().toString('hex'), 'hex');
+      const rPow = new (bitcore.crypto.BN)(BufferReader(Hash.scrypt(candidate.toBuffer())).readReverse().toString('hex'), 'hex');
+      if (!foundPass && sPow.cmp(candTarget) <= 0 && rPow.cmp(candTarget) > 0) {
+        candidate.validProofOfWork().should.equal(true);
+        foundPass = true;
+      }
+      if (!foundFail && sPow.cmp(candTarget) > 0 && rPow.cmp(candTarget) <= 0) {
+        candidate.validProofOfWork().should.equal(false);
+        foundFail = true;
+      }
+      nonce++;
+    }
+    foundPass.should.equal(true);
+    foundFail.should.equal(true);
   });
 
   it('interprets version as signed int32le', function() {
