@@ -1950,7 +1950,6 @@ export class WalletService implements IWalletService {
         next => {
           if (!wallet.isComplete()) return next();
 
-          const dustThreshold = Bitcore_[wallet.chain].Transaction.DUST_AMOUNT;
           const isEscrowPayment = wallet.isZceCompatible() && opts.instantAcceptanceEscrow ? true : false;
           const replaceTxByFee = opts.replaceTxByFee ? true : false;
           bc.getUtxos(
@@ -1966,7 +1965,9 @@ export class WalletService implements IWalletService {
                 unusableAddresses = unusableUtxos.map(utxo => utxo.address);
               }
 
-              allUtxos = utxos.filter(x => x.satoshis >= dustThreshold && !unusableAddresses.includes(x.address));
+              allUtxos = utxos.filter(
+                x => x.satoshis >= ChainService.getDustThresholdForUtxo(wallet.chain, x) && !unusableAddresses.includes(x.address)
+              );
 
               return next();
             },
@@ -4144,6 +4145,7 @@ export class WalletService implements IWalletService {
 
   _normalizeTxHistory(walletId, txs: any[], dustThreshold, bcHeight, cb) {
     if (!txs?.length) return cb(null, txs);
+    const resolveDust = typeof dustThreshold === 'function' ? dustThreshold : () => dustThreshold;
 
     // console.log('[server.js.2915:txs:] IN NORMALIZE',txs); //TODO
 
@@ -4162,7 +4164,7 @@ export class WalletService implements IWalletService {
       //      return false;
 
       if (tx.category == 'receive') {
-        if (tx.satoshis < dustThreshold) return false;
+        if (tx.satoshis < resolveDust(tx)) return false;
 
         const output = {
           address: tx.address,
@@ -4296,7 +4298,7 @@ export class WalletService implements IWalletService {
             ret.action = 'received';
             ret.outputs = tx.outputs;
             ret.amount = Math.abs(tx.outputs.reduce((sum, o) => sum += o.amount, 0)) || Math.abs(tx.satoshis);
-            ret.dust = ret.amount < dustThreshold;
+            ret.dust = ret.amount < (tx.outputs?.length ? Math.min(...tx.outputs.map(o => resolveDust(o))) : resolveDust(tx));
             break;
           case 'move':
             ret.action = 'moved';
@@ -4912,8 +4914,8 @@ export class WalletService implements IWalletService {
 
           bc.getTransactions(wallet, startBlock, (err, txs) => {
             if (err) return cb(err);
-            const dustThreshold = ChainService.getDustAmountValue(wallet.chain);
-            this._normalizeTxHistory(walletCacheKey, txs, dustThreshold, bcHeight, (err, inTxs: any[]) => {
+            const getDustThreshold = (output: any) => ChainService.getDustThresholdForUtxo(wallet.chain, output);
+            this._normalizeTxHistory(walletCacheKey, txs, getDustThreshold, bcHeight, (err, inTxs: any[]) => {
               if (err) return cb(err);
 
               if (cacheStatus.tipTxId) {

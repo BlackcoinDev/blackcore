@@ -205,8 +205,12 @@ export class BtcChain implements IChain {
     });
   }
 
+  getChangeDustThreshold(_txp?) {
+    return Math.max(Defaults.MIN_OUTPUT_AMOUNT, this.bitcoreLib.Transaction.DUST_AMOUNT);
+  }
+
   checkDust(output) {
-    const dustThreshold = Math.max(Defaults.MIN_OUTPUT_AMOUNT, this.bitcoreLib.Transaction.DUST_AMOUNT);
+    const dustThreshold = this.getChangeDustThreshold();
 
     if (output.amount < dustThreshold) {
       return Errors.DUST_AMOUNT;
@@ -721,7 +725,7 @@ export class BtcChain implements IChain {
           const changeAmount = Math.round(total - fullTxpAmount - fee);
           logger.debug('Tx change: %o', Utils.formatAmountInBtc(changeAmount));
 
-          const dustThreshold = Math.max(Defaults.MIN_OUTPUT_AMOUNT, this.bitcoreLib.Transaction.DUST_AMOUNT);
+          const dustThreshold = this.getChangeDustThreshold(txp);
           if (changeAmount > 0 && changeAmount <= dustThreshold) {
             logger.debug(`Change below dust threshold (${Utils.formatAmountInBtc(dustThreshold)}). Incrementing fee to remove change.`);
             // Remove dust change by incrementing fee

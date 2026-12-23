@@ -27,6 +27,7 @@ export interface IChain {
   getInputSizeSafetyMargin(opts: any): number;
   getSizeSafetyMargin(opts: any): number;
   getDustAmountValue();
+  getDustThresholdForUtxo?(utxo: any): number;
   getTransactionCount(server: WalletService, wallet: IWallet, from: string);
   getChangeAddress(server: WalletService, wallet: IWallet, opts: { changeAddress: string } & any);
   checkDust(output: { amount: number; toAddress: string; valid: boolean }, opts: { outputs: any[] } & any);

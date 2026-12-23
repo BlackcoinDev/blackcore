@@ -79,6 +79,11 @@ class ChainProxy {
     return this.get(chain).getDustAmountValue();
   }
 
+  getDustThresholdForUtxo(chain, utxo) {
+    const impl = this.get(chain);
+    return impl.getDustThresholdForUtxo ? impl.getDustThresholdForUtxo(utxo) : impl.getDustAmountValue();
+  }
+
   getTransactionCount(server, wallet, from) {
     return this.get(wallet.chain).getTransactionCount(server, wallet, from);
   }
