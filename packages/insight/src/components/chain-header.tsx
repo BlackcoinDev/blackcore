@@ -1,10 +1,15 @@
 import {FC, useEffect, useRef, useState} from 'react';
 import {fetcher} from 'src/api/api';
 import {Chart as ChartJS} from 'chart.js';
-import {colorCodes, size} from 'src/utilities/constants';
+import {
+  COINPAPRIKA_BLK_HISTORICAL_URL,
+  COINPAPRIKA_BLK_TICKER_URL,
+  colorCodes,
+  size,
+} from 'src/utilities/constants';
 import {BitcoinBlockType} from 'src/utilities/models';
 import styled from 'styled-components';
-import {getName} from 'src/utilities/helper-methods';
+import {getCurrencyLogo, getName} from 'src/utilities/helper-methods';
 import Dropdown from './dropdown';
 import {useBlocks} from 'src/contexts';
 import {FeeMetadataSpan, PriceMetadataSpan} from './graph-metadata-spans';
@@ -144,13 +149,33 @@ const ChainHeader: FC<{ currency: string; network: string }> = ({ currency, netw
   }, [blocks, feeSelectedRange, currency]);
 
   useEffect(() => {
+    setError('');
     if (network !== 'mainnet') {
       setPrice(0);
       setPriceList([0]);
+    } else if (currency === 'BLK') {
+      const start24h = new Date(Date.now() - 23 * 3600 * 1000).toISOString();
+      fetcher(COINPAPRIKA_BLK_TICKER_URL)
+        .then((data: any) => {
+          setPrice(data?.quotes?.USD?.price || 0);
+        })
+        .catch(() => {
+          setError('Error fetching price. Please try again later.');
+        });
+
+      fetcher(`${COINPAPRIKA_BLK_HISTORICAL_URL}?start=${encodeURIComponent(start24h)}&interval=1h`)
+        .then((hist: any[]) => {
+          if (Array.isArray(hist)) {
+            setPriceList(hist.map(p => p.price));
+          }
+        })
+        .catch(() => {
+          setError('Error fetching price graph data. Please try again later.');
+        });
     } else {
       fetcher(`https://bws.bitpay.com/bws/api/v3/fiatrates/${currency.toLowerCase()}`)
         .then((data: PriceDetails) => {
-          setPrice(data.filter(d => d.code === 'USD')[0].rate);
+          setPrice(data.filter(d => d.code === 'USD')[0]?.rate || 0);
         })
         .catch(() => {
           setError('Error fetching price. Please try again later.');
@@ -158,17 +183,17 @@ const ChainHeader: FC<{ currency: string; network: string }> = ({ currency, netw
 
       fetcher(`https://bitpay.com/currencies/prices?currencyPairs=["${currency}:USD"]`)
         .then((priceDisplay: PriceDisplay) => {
-          setPriceList(priceDisplay.data[0].priceDisplay);
+          setPriceList(priceDisplay.data?.[0]?.priceDisplay || [0]);
         })
         .catch(() => {
           setError('Error fetching price graph data. Please try again later.');
         });
     }
-  }, [currency]);
+  }, [currency, network]);
 
   useEffect(() => {
-    const hours = Number(priceSelectedRange.slice(0, priceSelectedRange.indexOf(' ')))
-    const usedPrices = priceList.slice(priceList.length - hours - 1);
+    const hours = Number(priceSelectedRange.slice(0, priceSelectedRange.indexOf(' ')));
+    const usedPrices = priceList.slice(Math.max(0, priceList.length - hours));
 
     const priceChartData = {
       labels: usedPrices,
@@ -221,28 +246,32 @@ const ChainHeader: FC<{ currency: string; network: string }> = ({ currency, netw
     <div>
       <span style={{fontSize: '50px', fontWeight: 'bold'}}>Blocks </span>
         <img
-          src={`https://bitpay.com/img/icon/currencies/${currency}.svg`}
+          src={getCurrencyLogo(currency)}
           alt={currency}
           style={{height: '25px', marginBottom: '0.25rem'}}
         />
       <ChartContainer>
-        <ChartTile fullWidth={!hasFees}>
-          { error ?  <Info type={'error'} message={error} />:
-            <>
-              <span>{getName(currency)} Exchange Rate</span>
-              <div style={{display: 'flex', justifyContent: 'space-between'}}>
-                <ChartTileHeader>${price.toLocaleString()}</ChartTileHeader>
-                <Dropdown options={priceRanges} value={priceSelectedRange} onChange={setPriceSelectedRange} />
-              </div>
-              <PriceMetadataSpan prices={priceList} lastPrice={price} range={priceSelectedRange} />
-              <div style={{flex: 1, minHeight: 0}}>
-                <canvas ref={priceChartRef} aria-label='price line chart' role='img' />
-              </div>
-            </>
-          }
-        </ChartTile>
+        {network === 'mainnet' && (
+          <ChartTile fullWidth={!hasFees}>
+            { error ?  <Info type={'error'} message={error} />:
+              <>
+                <span>{getName(currency)} Exchange Rate</span>
+                <div style={{display: 'flex', justifyContent: 'space-between'}}>
+                  <ChartTileHeader>
+                    ${price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: price > 0 && price < 1 ? 5 : 2 })}
+                  </ChartTileHeader>
+                  <Dropdown options={priceRanges} value={priceSelectedRange} onChange={setPriceSelectedRange} />
+                </div>
+                <PriceMetadataSpan prices={priceList} lastPrice={price} range={priceSelectedRange} />
+                <div style={{flex: 1, minHeight: 0}}>
+                  <canvas ref={priceChartRef} aria-label='price line chart' role='img' />
+                </div>
+              </>
+            }
+          </ChartTile>
+        )}
         { hasFees &&
-          <ChartTile>
+          <ChartTile fullWidth={network !== 'mainnet'}>
             <span>{getName(currency)} Fee</span>
             <div style={{display: 'flex', justifyContent: 'space-between'}}>
               <ChartTileHeader>{blocks?.at(0)?.feeData?.median.toLocaleString()} sats/byte</ChartTileHeader>

@@ -1,4 +1,5 @@
 import {FC} from 'react';
+import {getCurrencyLogo} from '../utilities/helper-methods';
 import styled from 'styled-components';
 import CloseLightSvg from 'src/assets/images/close.svg'
 import {Black, White, Slate30} from '../assets/styles/colors';
@@ -83,7 +84,7 @@ export const Pill: FC<PillProps> = ({ currency, network, onCloseClick }) => {
   return (
     currency ?
       <PillBubble>
-        <CurrencyImg src={`https://bitpay.com/img/icon/currencies/${currency}.svg`} alt={currency} />
+        <CurrencyImg src={getCurrencyLogo(currency)} alt={currency} />
         <NetworkLabel>{network}</NetworkLabel>
         <PillCloseButtonScope onClick={onCloseClick}>
           <PillCloseButtonCircle>

@@ -2,6 +2,7 @@ import BitcoreLib from '@bitpay-labs/bitcore-lib';
 import BitcoreLibCash from '@bitpay-labs/bitcore-lib-cash';
 import BitcoreLibDoge from '@bitpay-labs/bitcore-lib-doge';
 import BitcoreLibLtc from '@bitpay-labs/bitcore-lib-ltc';
+import BlkLogo from '../assets/images/BLK.svg';
 import {
   API_ROOT,
   API_ROOT_ETH,
@@ -31,7 +32,7 @@ export const getApiRoot = (currency: string): string =>
   ['ETH'].includes(currency) ? API_ROOT_ETH : API_ROOT;
 export const getDefaultRefreshInterval = (currency: string): number =>
   ['ETH'].includes(currency) ? ETH_DEFAULT_REFRESH_INTERVAL : UTXO_DEFAULT_REFRESH_INTERVAL;
-export const urlSafetyCheck = (url: string) => (url.includes('undefined') ? null : url);
+export const urlSafetyCheck = (url: string) => (!url || url.includes('undefined') ? null : url);
 
 export const aggregateItems = (items: any[]): any[] => {
   if (!items) {
@@ -113,11 +114,18 @@ export const getFee = (tx: BlockTransactionDetails): number => {
 };
 
 export const getAddress = (v: any): string => {
-  if (v.address === 'false') {
+  if (!v.address || v.address === 'false') {
     return 'Unparsed address';
   }
 
   return v.address;
+};
+
+export const getCurrencyLogo = (currency: string): string => {
+  if (currency.toUpperCase() === 'BLK' || currency.toUpperCase() === 'TBLK') {
+    return BlkLogo;
+  }
+  return `https://bitpay.com/img/icon/currencies/${currency}.svg`;
 };
 
 export const isRBF = (inputs: any): boolean => {
@@ -196,6 +204,9 @@ export const getName = (currency: string) => {
       return 'Litecoin';
     case 'ETH':
       return 'Ethereum';
+    case 'BLK':
+    case 'TBLK':
+      return 'Blackcoin';
     default:
       return 'Bitcoin';
   }

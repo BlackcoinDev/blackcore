@@ -78,7 +78,7 @@ const TransactionDetails: FC<TransactionDetailsProps> = ({
   const theme = useTheme();
   const [formattedInputs, setFormattedInputs] = useState<any[]>();
   const [lib, setLib] = useState<any>(getLib(currency));
-  const {outputs, txid, blockTime, blockHeight, coinbase, inputs, confirmations, fee, value} =
+  const {outputs, txid, blockTime, blockHeight, coinbase, coinstake, inputs, confirmations, fee, value} =
     transaction;
   const goToAddress = (address: any) => {
     return navigate(`/${currency}/${network}/address/${address}`);
@@ -122,14 +122,16 @@ const TransactionDetails: FC<TransactionDetailsProps> = ({
   };
 
   const isOpReturn = (vout: any) => {
+    if (!vout.script) return false;
     const s = new lib.Script(vout.script);
     return s.toASM().includes('OP_RETURN');
   };
 
   const getOpReturnText = (vout: any) => {
+    if (!vout.script) return '';
     const s = new lib.Script(vout.script);
     const hex = s.toASM().split('OP_RETURN')[1]?.trim();
-    return Buffer.from(hex, 'hex').toString('utf8');
+    return hex ? Buffer.from(hex, 'hex').toString('utf8') : '';
   };
 
   const outputsLength = outputs.length;
@@ -266,7 +268,7 @@ const TransactionDetails: FC<TransactionDetailsProps> = ({
                     </TxAddressLink>
                   ) : (
                     <span style={{textAlign: 'left', width: '100%'}}>
-                      {isOpReturn(vo) ? 'OP_RETURN' : 'Unparsed address'}
+                      {isOpReturn(vo) ? 'OP_RETURN' : (vo.address === '' && vo.value === 0 ? 'Empty (PoS marker)' : 'Unparsed address')}
                     </span>
                   )}
                   <div style={{minInlineSize: 'fit-content', display: 'flex'}}>
@@ -319,7 +321,12 @@ const TransactionDetails: FC<TransactionDetailsProps> = ({
 
       <TransactionTileFlex>
         <div>
-          {!coinbase && fee > 0 && (
+          {!coinbase && (coinstake || fee < 0) && (
+            <TransactionChip primary>
+              POS REWARD: {getConvertedValue(Math.abs(fee), currency)} {currency}
+            </TransactionChip>
+          )}
+          {!coinbase && !coinstake && fee > 0 && (
             <TransactionChip>
               FEE: {getConvertedValue(fee, currency)} {currency}
             </TransactionChip>

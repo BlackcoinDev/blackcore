@@ -1,4 +1,4 @@
-import {SUPPORTED_CURRENCIES} from '../utilities/constants';
+import {SHOW_TESTNET_TILES, SUPPORTED_CURRENCIES} from '../utilities/constants';
 import CurrencyTile from '../components/currency-tile';
 import Masonry from 'react-masonry-css';
 import {motion} from 'framer-motion';
@@ -21,14 +21,22 @@ const Home: React.FC = () => {
     dispatch(changeNetwork(''));
   }, []);
 
+  const tiles: Array<{currency: string; network: 'mainnet' | 'testnet'}> = [];
+  SUPPORTED_CURRENCIES.forEach(currency => {
+    tiles.push({currency, network: 'mainnet'});
+    if (currency === 'BLK' && SHOW_TESTNET_TILES) {
+      tiles.push({currency, network: 'testnet'});
+    }
+  });
+
   return (
     <motion.div variants={routerFadeIn} animate='animate' initial='initial'>
       <Masonry
         breakpointCols={breakpointColumnsObj}
         className='currency-masonry-grid'
         columnClassName='currency-masonry-grid_column'>
-        {SUPPORTED_CURRENCIES.map(currency => {
-          return <CurrencyTile currency={currency} key={currency} />;
+        {tiles.map(({currency, network}) => {
+          return <CurrencyTile currency={currency} network={network} key={`${currency}-${network}`} />;
         })}
       </Masonry>
     </motion.div>

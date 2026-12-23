@@ -39,9 +39,30 @@ const inputTypes: InputType[] = [
     chainNetworks: [{chain: 'LTC', network: 'mainnet'}],
   },
 
-  // Testnet BTC / BCH / Doge / LTC Address
+  // Blackcoin Mainnet Base58 (B=P2PKH, b=P2SH)
   {
-    regexes: [/^(bitcoin:|bchtest:|dogecoin:|litecoin:)?([2mn][1-9A-HJ-NP-Za-km-z]{26,35})/],
+    regexes: [/^(blackcoin:)?([Bb][a-km-zA-HJ-NP-Z1-9]{25,34}$)/],
+    dataIndex: 2,
+    type: 'address',
+    chainNetworks: [{chain: 'BLK', network: 'mainnet'}],
+  },
+  // Blackcoin Mainnet Bech32 (blk1...)
+  {
+    regexes: [/^(blackcoin:)?(blk1[ac-hj-np-zAC-HJ-NP-Z02-9]{11,71})/],
+    dataIndex: 2,
+    type: 'address',
+    chainNetworks: [{chain: 'BLK', network: 'mainnet'}],
+  },
+  // Blackcoin Testnet Bech32 (tblk1...)
+  {
+    regexes: [/^(blackcoin:)?(tblk1[ac-hj-np-zAC-HJ-NP-Z02-9]{11,71})/],
+    dataIndex: 2,
+    type: 'address',
+    chainNetworks: [{chain: 'BLK', network: 'testnet'}],
+  },
+  // Testnet BTC / BCH / Doge / LTC / BLK Address
+  {
+    regexes: [/^(bitcoin:|bchtest:|dogecoin:|litecoin:|blackcoin:)?([2mn][1-9A-HJ-NP-Za-km-z]{26,35})/],
     dataIndex: 2,
     type: 'address',
     chainNetworks: [
@@ -49,6 +70,7 @@ const inputTypes: InputType[] = [
       {chain: 'BCH', network: 'testnet'},
       {chain: 'DOGE', network: 'testnet'},
       {chain: 'LTC', network: 'testnet'},
+      {chain: 'BLK', network: 'testnet'},
     ],
   },
   // Testnet BCH Address
@@ -83,10 +105,12 @@ const inputTypes: InputType[] = [
       {chain: 'BCH', network: 'mainnet'},
       {chain: 'DOGE', network: 'mainnet'},
       {chain: 'LTC', network: 'mainnet'},
+      {chain: 'BLK', network: 'mainnet'},
       {chain: 'BTC', network: 'testnet'},
       {chain: 'BCH', network: 'testnet'},
       {chain: 'DOGE', network: 'testnet'},
       {chain: 'LTC', network: 'testnet'},
+      {chain: 'BLK', network: 'testnet'},
     ],
   },
   // ETH block or tx
@@ -108,11 +132,13 @@ const inputTypes: InputType[] = [
       {chain: 'DOGE', network: 'mainnet'},
       {chain: 'ETH', network: 'mainnet'},
       {chain: 'LTC', network: 'mainnet'},
+      {chain: 'BLK', network: 'mainnet'},
       {chain: 'BTC', network: 'testnet'},
       {chain: 'BCH', network: 'testnet'},
       {chain: 'DOGE', network: 'testnet'},
       {chain: 'ETH', network: 'testnet'},
       {chain: 'LTC', network: 'testnet'},
+      {chain: 'BLK', network: 'testnet'},
     ],
   },
 ];

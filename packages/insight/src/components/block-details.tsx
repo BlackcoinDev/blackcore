@@ -1,6 +1,6 @@
 import {motion} from 'framer-motion';
 import nProgress from 'nprogress';
-import {FC, memo, useEffect, useState} from 'react';
+import {FC, memo, useEffect, useRef, useState} from 'react';
 import InfiniteScroll from 'react-infinite-scroll-component';
 import {useNavigate} from 'react-router-dom';
 import {fetcher} from '../api/api';
@@ -37,12 +37,13 @@ const populateTxsForBlock = (txData: any, {time, height}: {time: number; height:
     tx.inputs = txData.inputs.filter((input: any) => input.spentTxid === txid);
     tx.outputs = txData.outputs.filter((output: any) => output.mintTxid === txid);
     tx.fee = getFee(tx);
-    tx.blockHeight = tx.outputs[0].mintHeight;
+    tx.blockHeight = tx.outputs[0]?.mintHeight;
     tx.blockTime = time;
     tx.value = tx.outputs
       .filter((output: any) => output.mintTxid === txid)
       .reduce((a: any, b: any) => a + b.value, 0);
-    tx.inputs.length === 0 ? (tx.coinbase = true) : (tx.coinbase = false);
+    tx.coinbase = tx.inputs.length === 0;
+    tx.coinstake = !tx.coinbase && tx.fee < 0;
     tx.confirmations = tx.blockHeight > 0 ? height - tx.blockHeight + 1 : tx.blockHeight;
     return tx;
   });
@@ -64,19 +65,32 @@ const BlockDetails: FC<BlockDetailsProps> = ({currency, network, block}) => {
   const [hasMore, setHasMore] = useState(false);
   const [pageNumber, setPageNumber] = useState(1);
   const [tip, setTip] = useState<any>();
-  const [isLoadingMoreData, setIsLoadingMoreData] = useState<boolean>();
+  const [isLoadingMoreData, setIsLoadingMoreData] = useState<boolean>(false);
+  const requestIdRef = useRef(0);
 
   useEffect(() => {
     if (!block) return;
+    const reqId = ++requestIdRef.current;
+    setIsLoading(true);
+    setError('');
+    setSummary(undefined);
+    setTip(undefined);
+    setHasMore(false);
+    setPageNumber(1);
+    setTransactionList(undefined);
+    setIsLoadingMoreData(false);
     nProgress.start();
     Promise.all([
       fetcher(`${baseUrl}/block/${block}?limit=200`),
-      fetcher(`${baseUrl}/block/${block}/coins/100/${pageNumber}`),
       fetcher(`${baseUrl}/block/tip`),
     ])
-      .then(([_summary, _transactionList, _tip]) => {
+      .then(async ([_summary, _tip]) => {
+        if (requestIdRef.current !== reqId) return;
         setSummary(_summary);
         setTip(_tip);
+        const blockHash = _summary?.hash || block;
+        let _transactionList = await fetcher(`${baseUrl}/block/${blockHash}/coins/100/1`);
+        if (requestIdRef.current !== reqId) return;
         if (_transactionList) {
           _transactionList = [_transactionList];
           const formattedData = _transactionList
@@ -85,37 +99,56 @@ const BlockDetails: FC<BlockDetailsProps> = ({currency, network, block}) => {
 
           setTransactionList(formattedData);
           setHasMore(!!_transactionList[_transactionList.length - 1].next);
-          setPageNumber(pageNumber + 1);
+          setPageNumber(2);
         }
       })
       .catch((e: any) => {
-        setError(e.message || 'Something went wrong. Please try again later.');
+        if (requestIdRef.current === reqId) {
+          setError(e.message || 'Something went wrong. Please try again later.');
+        }
       })
       .finally(() => {
-        setIsLoading(false);
-        nProgress.done();
+        if (requestIdRef.current === reqId) {
+          setIsLoading(false);
+          nProgress.done();
+        }
       });
-  }, [block]);
+    return () => {
+      requestIdRef.current++;
+      nProgress.done();
+    };
+  }, [baseUrl, block]);
 
   const loadMore = () => {
     if (hasMore && !isLoadingMoreData) {
+      const reqId = requestIdRef.current;
+      const reqPage = pageNumber;
+      const reqTip = tip;
+      const blockHash = summary?.hash || block;
       setIsLoadingMoreData(true);
-      fetcher(`${baseUrl}/block/${block}/coins/100/${pageNumber}`)
+      fetcher(`${baseUrl}/block/${blockHash}/coins/100/${reqPage}`)
         .then(_transactionList => {
+          if (requestIdRef.current !== reqId) return;
           _transactionList = [_transactionList];
 
           const formattedData = _transactionList
-            .map((data: any) => populateTxsForBlock(data, tip))
+            .map((data: any) => populateTxsForBlock(data, reqTip))
             .flat();
 
-          setTransactionList(transactionList.concat(formattedData));
+          setTransactionList((prev: any[] | undefined) => (prev || []).concat(formattedData));
           setHasMore(!!_transactionList[_transactionList.length - 1].next);
-          setPageNumber(pageNumber + 1);
+          setPageNumber(reqPage + 1);
         })
         .catch(e => {
-          setError(e.message || 'Something went wrong. Please try again later.');
+          if (requestIdRef.current === reqId) {
+            setError(e.message || 'Something went wrong. Please try again later.');
+          }
         })
-        .finally(() => setIsLoadingMoreData(false));
+        .finally(() => {
+          if (requestIdRef.current === reqId) {
+            setIsLoadingMoreData(false);
+          }
+        });
     }
   };
 
@@ -212,12 +245,12 @@ const BlockDetails: FC<BlockDetailsProps> = ({currency, network, block}) => {
                     );
                   })}
                 </InfiniteScroll>
-              ) : (
+              ) : !error ? (
                 <Info
                   type={'warning'}
                   message={'There are no transactions involving this block.'}
                 />
-              )}
+              ) : null}
             </motion.div>
           ) : null}
         </>

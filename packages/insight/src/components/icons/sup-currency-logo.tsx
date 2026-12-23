@@ -2,13 +2,15 @@ import styled from 'styled-components';
 import {motion, useAnimation} from 'framer-motion';
 import {imageFadeIn} from 'src/utilities/animations';
 
+import {getCurrencyLogo} from 'src/utilities/helper-methods';
+
 const CurrencyIcon = styled(motion.sup)`
   margin-left: 3px;
 `;
 
 const SupCurrencyLogo = ({currency}: {currency: string}) => {
   const animationControls = useAnimation();
-  const imgSrc = `https://bitpay.com/img/icon/currencies/${currency}.svg`;
+  const imgSrc = getCurrencyLogo(currency);
 
   return (
     <CurrencyIcon variants={imageFadeIn} initial='initial' animate={animationControls}>

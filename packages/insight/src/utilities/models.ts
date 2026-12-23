@@ -10,6 +10,7 @@ export interface ApiTransaction {
   value: number;
   confirmations: number;
   coinbase: boolean;
+  coinstake?: boolean;
 }
 
 export interface Transaction extends ApiTransaction {

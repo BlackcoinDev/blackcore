@@ -78,6 +78,7 @@ const TransactionHash: React.FC = () => {
         _transaction.inputs = inputs;
         _transaction.outputs = outputs;
         _transaction.coinbase = currency === 'ETH' ? coinbase : inputs.length === 0;
+        _transaction.coinstake = Boolean(_transaction.coinstake) || (!_transaction.coinbase && _transaction.fee < 0);
         _transaction.confirmations = blockHeight > 0 ? height - blockHeight + 1 : blockHeight;
 
         setTransaction(_transaction);

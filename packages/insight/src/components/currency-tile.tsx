@@ -14,8 +14,17 @@ import LargeThinSpinner from '../assets/images/large-thin-spinner.svg';
 import {Error, SlateDark, White} from '../assets/styles/colors';
 import {Spinner} from '../assets/styles/spinner';
 import {Tile} from '../assets/styles/tile';
-import {colorCodes} from '../utilities/constants';
-import {buildTime, getApiRoot, getDefaultRefreshInterval} from '../utilities/helper-methods';
+import {
+  COINPAPRIKA_BLK_HISTORICAL_URL,
+  COINPAPRIKA_BLK_TICKER_URL,
+  colorCodes,
+} from '../utilities/constants';
+import {
+  buildTime,
+  getApiRoot,
+  getCurrencyLogo,
+  getDefaultRefreshInterval,
+} from '../utilities/helper-methods';
 
 // Register necessary Chart.js components
 ChartJS.register(CategoryScale, LinearScale, LineController, LineElement, PointElement);
@@ -28,6 +37,8 @@ const LightBackground: {[key in string]: string} = {
   ETH: '#EBECF6',
   LTC: '#FAFAFA',
   DOGE: '#FDF8E6',
+  BLK: '#FBF5E6',
+  TBLK: '#F3F4F6',
 };
 
 const DarkBackground: {[key in string]: string} = {
@@ -36,6 +47,8 @@ const DarkBackground: {[key in string]: string} = {
   ETH: '#06070F',
   LTC: '#0A0A0A',
   DOGE: '#0B0903',
+  BLK: '#141108',
+  TBLK: '#111827',
 };
 
 interface CurrencyTileDivProps {
@@ -112,6 +125,7 @@ const ChartContainer = styled.div`
 
 interface CurrencyTileProps {
   currency: string;
+  network?: 'mainnet' | 'testnet';
 }
 
 type PriceDetails = Array<
@@ -123,23 +137,42 @@ type PriceDetails = Array<
   name: string
 }>
 
-const CurrencyTile: FC<CurrencyTileProps> = ({currency}) => {
+const CurrencyTile: FC<CurrencyTileProps> = ({currency, network = 'mainnet'}) => {
   const navigate = useNavigate();
   const apiRoot = getApiRoot(currency);
   const refreshInterval = getDefaultRefreshInterval(currency);
+  const isMainnet = network === 'mainnet';
+  const isBlk = currency === 'BLK';
+  const displaySymbol = isBlk && !isMainnet ? 'tBLK' : currency;
+  const tileColorKey = isBlk && !isMainnet ? 'TBLK' : currency;
+  const start24h = useRef(new Date(Date.now() - 23 * 3600 * 1000).toISOString()).current;
 
-  const {data, error} = useApi(`${apiRoot}/${currency}/mainnet/block?limit=1`, {refreshInterval});
-  const priceDetails: PriceDetails = useApi(`https://bws.bitpay.com/bws/api/v3/fiatrates/${currency.toLowerCase()}`).data;
+  const {data, error} = useApi(`${apiRoot}/${currency}/${network}/block?limit=1`, {refreshInterval});
+  const bitpayPriceUrl = !isBlk && isMainnet
+    ? `https://bws.bitpay.com/bws/api/v3/fiatrates/${currency.toLowerCase()}`
+    : '';
+  const bitpayChartUrl = !isBlk && isMainnet
+    ? `https://bitpay.com/currencies/prices?currencyPairs=["${currency}:USD"]`
+    : '';
+  const paprikaTickerUrl = isBlk && isMainnet ? COINPAPRIKA_BLK_TICKER_URL : '';
+  const paprikaHistUrl = isBlk && isMainnet
+    ? `${COINPAPRIKA_BLK_HISTORICAL_URL}?start=${encodeURIComponent(start24h)}&interval=1h`
+    : '';
 
-  const {data: priceDisplay} = useApi(
-    `https://bitpay.com/currencies/prices?currencyPairs=["${currency}:USD"]`,
-  );
+  const priceDetails: PriceDetails = useApi(bitpayPriceUrl).data;
+  const {data: priceDisplay} = useApi(bitpayChartUrl);
+  const {data: paprikaTicker} = useApi(paprikaTickerUrl);
+  const {data: paprikaHist} = useApi(paprikaHistUrl);
 
   const chartRef = useRef<HTMLCanvasElement | null>(null);
   const chartInstanceRef = useRef<ChartJS | null>(null);
 
-  const price = priceDetails?.filter(d => d.code === 'USD')[0].rate;
-  const priceList = priceDisplay?.data?.[0]?.priceDisplay || [];
+  const price = isBlk
+    ? (isMainnet ? paprikaTicker?.quotes?.USD?.price : undefined)
+    : priceDetails?.filter(d => d.code === 'USD')[0]?.rate;
+  const priceList: number[] = isBlk
+    ? (Array.isArray(paprikaHist) ? paprikaHist.map((p: any) => p.price) : [])
+    : (priceDisplay?.data?.[0]?.priceDisplay || []);
 
   const chartData = {
     labels: priceList,
@@ -148,7 +181,7 @@ const CurrencyTile: FC<CurrencyTileProps> = ({currency}) => {
         data: priceList,
         fill: false,
         spanGaps: true,
-        borderColor: colorCodes[currency],
+        borderColor: colorCodes[tileColorKey],
         borderWidth: 2,
         pointRadius: 0,
       },
@@ -188,7 +221,7 @@ const CurrencyTile: FC<CurrencyTileProps> = ({currency}) => {
 
   if (error) {
     return (
-      <CurrencyTileDiv currency={currency}>
+      <CurrencyTileDiv currency={tileColorKey}>
         <PositionDiv error>Error getting latest block</PositionDiv>
       </CurrencyTileDiv>
     );
@@ -196,7 +229,7 @@ const CurrencyTile: FC<CurrencyTileProps> = ({currency}) => {
 
   if (!data) {
     return (
-      <CurrencyTileDiv currency={currency}>
+      <CurrencyTileDiv currency={tileColorKey}>
         <PositionDiv>
           <img src={LargeThinSpinner} height={30} width={30} alt='spinner' />
         </PositionDiv>
@@ -205,19 +238,21 @@ const CurrencyTile: FC<CurrencyTileProps> = ({currency}) => {
   }
 
   const {height, time, transactionCount, size} = data[0];
-  const imgSrc = `https://bitpay.com/img/icon/currencies/${currency}.svg`;
+  const imgSrc = getCurrencyLogo(displaySymbol);
 
   const gotoChain = () => {
-    navigate(`/${currency}/mainnet/blocks`);
+    navigate(`/${currency}/${network}/blocks`);
   };
 
   return (
-    <CurrencyTileDiv currency={currency} onClick={gotoChain} key={currency}>
+    <CurrencyTileDiv currency={tileColorKey} onClick={gotoChain} key={`${currency}-${network}`}>
       <CurrencyTileHeader>
-        <img src={imgSrc} width={35} height={35} alt={`${currency} logo`} />
+        <img src={imgSrc} width={35} height={35} alt={`${displaySymbol} logo`} />
         <div>
-          <CurrencyName>{currency}</CurrencyName>
-          {price && <CurrencyPrice>{price} USD</CurrencyPrice>}
+          <CurrencyName>{displaySymbol}{!isMainnet ? ' (testnet)' : ''}</CurrencyName>
+          {price != null && (
+            <CurrencyPrice>{isBlk ? price.toFixed(5) : price} USD</CurrencyPrice>
+          )}
         </div>
       </CurrencyTileHeader>
 
