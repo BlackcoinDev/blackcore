@@ -3678,7 +3678,7 @@ export class API extends EventEmitter {
           account,
           use0forBCH: preForkBchCheck,
         });
-        const xPrivKey = key.derive(passphrase, path, algo, network);
+        const xPrivKey = key.derive(passphrase, path, algo, network, chain);
         const xPubKey = xPrivKey.xpubkey;
         const copayerId = Utils.xPubToCopayerId(chain, xPubKey);
         const signature = Utils.signMessage(copayerId, requestPrivKey);
@@ -3937,7 +3937,7 @@ export class API extends EventEmitter {
           );
           client.emit('walletCompleted', wallet);
 
-          if (perm.coin == 'btc') {
+          if (Utils.isUtxoChain(perm.coin)) {
             if (['P2WPKH', 'P2WSH'].includes(wallet.addressType)) {
               newClient.credentials.addressType = wallet.n == 1 ? Constants.SCRIPT_TYPES.P2WPKH : Constants.SCRIPT_TYPES.P2WSH;
             } else if (wallet.addressType === 'P2TR') {

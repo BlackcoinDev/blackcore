@@ -39,6 +39,10 @@ const crypto = BitcoreLib.crypto;
 const MAX_DECIMAL_ANY_CHAIN = 18; // more that 14 gives rounding errors
 
 export class Utils {
+  static getBitcoreLib(chain?: string) {
+    return Bitcore_[chain?.toLowerCase()] || BitcoreLib;
+  }
+
   // only used for backwards compatibility
   static getChain(coin: string): string {
     try {

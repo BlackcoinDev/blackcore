@@ -484,7 +484,7 @@ export class Key {
    * @param {string} [network] Used to converts a livenet xPrivkey to testnet and vice versa
    * @returns 
    */
-  derive(password: PasswordMaybe, path: string, algo?: KeyAlgorithm, network?: string): Bitcore.HDPrivateKey {
+  derive(password: PasswordMaybe, path: string, algo?: KeyAlgorithm, network?: string, chain?: string): Bitcore.HDPrivateKey {
     $.checkArgument(path, 'no path at derive()');
     let xPrivKey;
     if (algo?.toUpperCase?.() === Constants.ALGOS.EDDSA) {
@@ -508,15 +508,21 @@ export class Key {
       xPrivKey = deriveFn(path);
     }
     if (network && network !== NETWORK) {
-      xPrivKey = this.convertXPrivKeyToNetwork(xPrivKey, network);
+      xPrivKey = this.convertXPrivKeyToNetwork(xPrivKey, network, chain);
     }
     return xPrivKey;
   };
 
-  convertXPrivKeyToNetwork(xPrivKey: Bitcore.HDPrivateKey, network: string): Bitcore.HDPrivateKey {
+  convertXPrivKeyToNetwork(xPrivKey: Bitcore.HDPrivateKey, network: string, chain?: string): Bitcore.HDPrivateKey {
     if (!['testnet', 'regtest'].includes(network)) return xPrivKey;
+    // Preserve livenet xpub/xprv bytes when a chain's target network shares them (e.g. BLK regtest).
+    const bitcore = Utils.getBitcoreLib(chain);
+    const targetNet = bitcore?.Networks?.get(network);
+    const liveNet = bitcore?.Networks?.get('livenet');
+    const targetNetwork = targetNet && liveNet && targetNet.xprivkey === liveNet.xprivkey ? 'livenet' : network;
+    if (xPrivKey.network?.name === targetNetwork) return xPrivKey;
     const x = xPrivKey.toObject();
-    x.network = network;
+    x.network = targetNetwork;
     delete x.xprivkey;
     delete x.checksum;
     x.privateKey = x.privateKey.padStart(64, '0');
@@ -635,15 +641,16 @@ export class Key {
     $.shouldBeUndefined(opts['useLegacyPurpose'], 'useLegacyPurpose is deprecated');
 
     const path = this.getBaseAddressDerivationPath(opts);
-    let xPrivKey = this.derive(password, path, algo, opts.network);
+    const chain = opts.chain?.toLowerCase() || Utils.getChain(opts.coin);
+    let xPrivKey = this.derive(password, path, algo, opts.network, chain);
     const requestPrivKey = this.derive(
       password,
       Constants.PATHS.REQUEST_KEY,
     ).privateKey.toString();
 
     if (['testnet', 'regtest'].includes(opts.network)) {
-      // convert a livenet xPriv to a testnet/regtest xPriv
-      xPrivKey = this.convertXPrivKeyToNetwork(xPrivKey, opts.network);
+      // convert a livenet xPriv to a testnet/regtest xPriv (BLK regtest keeps livenet bytes)
+      xPrivKey = this.convertXPrivKeyToNetwork(xPrivKey, opts.network, chain);
     }
 
     return Credentials.fromDerivedKey({
