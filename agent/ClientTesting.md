@@ -455,7 +455,7 @@ Run in clean ephemeral `--rm` Docker containers with `--exit`:
 | `0` | 2014 scrypt genesis (PoW) | `1` | `1` (`nTime: 1393221600`) | `186` / `186` | `0B` | `000001faef…` |
 | `1` | Early scrypt PoW | `6` | `1` (`nTime: 1393221625`) | `174` / `174` | `0B` | `00000c0dfe…` |
 | `10,000` | Last PoW block (scrypt) | `6` | `1` (`nTime: 1393699126`) | `212` / `212` | `0B` | `000000000082…` |
-| `10,001` | First PoS block (scrypt, 8 txs) | `6` | `1` | `4,408` / `4,408` | `70B` | `tx1 vout[0]: ""`, `tx2` v1 spend (`558B`) |
+| `10,001` | First pure-PoS block (scrypt, 8 txs) | `6` | `1` | `4,408` / `4,408` | `70B` | `tx1 vout[0]: ""`, `tx2` v1 spend (`558B`) |
 | `10,002` | Early PoS (scrypt, 3 txs) | `6` | `1` | `1,004` / `1,004` | `71B` | `tx1 vout[0]: ""`, `tx2` v1 spend (`524B`) |
 | `1,000,000` | `v7` double-SHA256 PoS | `7` | `1` | `400` / `400` | `70B` | `tx1 vout[0]: ""` (`180B`) |
 | `2,000,000` | BIP-9 PoS (`v1` tx) | `536870912` | `1` | `446` / `446` | `71B` | `tx1 vout[0]: ""` (`225B`) |
@@ -467,7 +467,7 @@ Run in clean ephemeral `--rm` Docker containers with `--exit`:
 ### Test 2 — `BlackcoinVerificationPeer` + MongoDB Invariants (`0..4,000`)
 - **`blackcore_mainnet` invariants**: `blockCount: 4,001` (`v1–v6` scrypt PoW), `txCount: 26,118`, `coinCount: 88,188`, `unprocessed: 0`, `falseAddrs: 0`, `badRewards: 0`, `negNonCoinstake: 0`, `badFeeData: 0`.
 - **`BlackcoinVerificationPeer` (`0..200`, `3,800..4,000`)**: **`402/402 passed, 0 failed`** (`exit 0`).
-- **PoS transition verified (`10,000..10,200`; DB synced through height `17,358`)**: `BlackcoinVerificationPeer` **`201/201 passed, 0 failed`** (`exit 0`); `blackcore_mainnet` (`17,360` blocks, `77,893` txs, `9,912+` coinstake txs, `255,940` coins, all 5 error counts `0`). Last PoW block is `10,000` (`nLastPOWBlock = 10000`); first real PoS block is `10,001` (`version: 6`, `size: 4,408`, `transactionCount: 8`, `reward: 31,870,337`, `feeData.feeTotal: 2,060,000`, coinstake `749ae4f8…` `fee: -31,870,337`, empty `vout[0]` `""`, `value: 0`).
+- **PoS transition verified (`10,000..10,200`; DB synced through height `17,358`)**: `BlackcoinVerificationPeer` **`201/201 passed, 0 failed`** (`exit 0`); `blackcore_mainnet` (`17,360` blocks, `77,893` txs, `9,912+` coinstake txs, `255,940` coins, all 5 error counts `0`). First PoS block overall is **`5,001`** (`2fac9021…`, coinstake `2f27bd6d…`, `fee: -48,055,753`); `5,001..10,000` is the hybrid PoW/PoS era (`2,553` PoS blocks); last PoW block is **`10,000`** (`nLastPOWBlock = 10000`); first **pure-PoS** block is **`10,001`** (`version: 6`, `size: 4,408`, `transactionCount: 8`, `reward: 31,870,337`, `feeData.feeTotal: 2,060,000`, coinstake `749ae4f8…` `fee: -31,870,337`, empty `vout[0]` `""`, `value: 0`).
 
 ### Test 3 — `bwsKeys`, `x-reprocess` & Cross-Network Guards (`allowRegtest` unset)
 - **Socket.IO `/BLK/mainnet/wallets`** *(default transport matching `v8.ts`)*: bad `bwsKey` → `failure: Authentication failed`; valid `bwsKey` + bad sig → `failure: Authentication failed`; valid `bwsKey` + valid sig → joined cleanly.
@@ -482,3 +482,32 @@ Run in clean ephemeral `--rm` Docker containers with `--exit`:
 - `tx[0]` (SegWit coinbase `89ce02290bda…`): `size: 149`, `vsize: 122`, `hasWitness: true`, `outSats: 0`, `getTxSizeMatch: true`.
 - `tx[1]` (PoS coinstake `c2b5cd9bb81f…`): `size: 283`, `fee: -150,904,400` (`1.50 BLK` + `28 × 32,300` fees — exact to the sat), `getTxSizeMatch: true`.
 - `tx[2..4]` (spends): each `323B`, `fee: 32,300` (`100 sat/B`), `getTxSizeMatch: true`.
+
+---
+
+## 12. Insight Explorer (Local Mainnet Preview)
+
+- **URLs** (`blackcore-insight-mainnet`, `127.0.0.1:4000:4000`, `302 / → /insight/`):
+  - Home (`BLK` tile + CoinPaprika price/24h sparkline): `http://127.0.0.1:4000/insight/`
+  - Blocks list: `http://127.0.0.1:4000/insight/BLK/mainnet/blocks`
+  - Genesis (`0`): `http://127.0.0.1:4000/insight/BLK/mainnet/block/0`
+  - First pure-PoS block (`10,001`): `http://127.0.0.1:4000/insight/BLK/mainnet/block/10001`
+  - Coinstake tx (`749ae4f8…`): `http://127.0.0.1:4000/insight/BLK/mainnet/tx/749ae4f8418214b89b6a37894aaa641f0d0fc9fb9b394d373e5006b977357f2b`
+- **Build command in Docker (`1.91 GiB` VM safe — avoids OOM-killing `blackcore-mongo`)**:
+  ```sh
+  docker run --rm \
+    -e REACT_APP_API_ROOT=http://127.0.0.1:3000/api \
+    -e REACT_APP_SUPPORTED_CURRENCIES=BLK \
+    -e REACT_APP_SHOW_TESTNET_TILES=false \
+    -e GENERATE_SOURCEMAP=false -e CI=true \
+    -e NODE_OPTIONS="--openssl-legacy-provider --max-old-space-size=900" \
+    -v <REPO_PATH>:/app -w /app/packages/insight \
+    node:26.13.1-trixie npm run build
+  ```
+- **UI notes / explanations**:
+  - **`23 Hours` price label**: hardcoded in upstream `chain-header.tsx:88` (`['23 Hours', '12 Hours', '6 Hours', '3 Hours']`); CoinPaprika's `now - 23h` query returns **23** hourly points (handled via `Math.max(0, priceList.length - hours)` in `chain-header.tsx:196`).
+  - **`0 sats/byte` vs `250.85 sats/byte Last 128 Blocks`**: `0` is `blocks[0].feeData.median` for the single latest empty PoS block; `250.85` is the mean of `feeData.median` across the last 128 early-2014 blocks (`graph-metadata-spans.tsx:10-25`), where some wallets overpaid fees. Modern tip blocks (`6.16M+`) sit around `100 sats/byte`.
+  - **`basename="/insight"`**: `App.tsx:26` mounts the router at `/insight/`, so `/` returns a `302` redirect to `/insight/`.
+  - **`PriceMetadataSpan` guard**: `graph-metadata-spans.tsx:30-42` returns `null` when `!lastPrice || prices.length < 2 || !startPrice`, clamps the index with `Math.max(0, prices.length - hours)`, and formats sub-\$1 deltas to 5 decimals.
+  - **`block-details.tsx` fixes (`main.c38c2394.js` → rebuilt with latest review fixes)**: fixed upstream bugs causing *"There are no transactions involving this block."* or stale state — resolves `_summary.hash || block` before `/coins/100/:pg`, resets `pageNumber` to `1` / clears `summary`, `tip`, `transactionList`, `error`, `isLoadingMoreData` on `[baseUrl, block]` change, gates initial & `loadMore()` responses with `requestIdRef`, suppresses empty-tx warning on `error`, and keeps `nProgress.done()` scoped to the active request / cleanup.
+  - **Tx check note (`31fee1df…`, block `5,000`)**: P2PK coinbase spend (`196B`, `fee: 10,000`) matches `blackmored` on inputs/outputs/fee; minor API display difference observed (`"locktime": -1` in `bitcore-node` vs `0` in `blackmored` RPC).

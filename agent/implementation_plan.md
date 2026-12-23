@@ -158,7 +158,7 @@ Copy from **`packages/bitcore-lib`** (not `bitcore-lib-ltc`, so Schnorr, Taproot
 
 ---
 
-### Phase 4 — `packages/bitcore-node` (Isolated in `src/modules/blackcoin/` & `src/providers/chain-state/blk/`)
+## Phase 4 — `packages/bitcore-node` (Isolated in `src/modules/blackcoin/` & `src/providers/chain-state/blk/`)
 
 Design matches `BCH`/`DOGE`/`LTC`: keep `src/modules/bitcoin/VerificationPeer.ts`, `src/models/transaction.ts`, `src/types/namespaces/Bitcoin/Transaction.ts`, `packages/bitcore-p2p`, `src/routes/api/fee.ts`, `src/providers/chain-state/internal/`, `src/services/socket.ts`, and `src/services/event.ts` **untouched**. Only `package.json` (`@bitpay-labs/bitcore-lib-blk`) and 1-line `src/modules/index.ts` (`BLK: './blackcoin'`) are edited outside Blackcoin directories.
 
@@ -242,19 +242,20 @@ Design matches `BCH`/`DOGE`/`LTC`: keep `src/modules/bitcoin/VerificationPeer.ts
 3. Confirm wallet/client documentation notes **`nCoinbaseMaturity = 500`** for both `coinbase` and `coinstake` coins on mainnet.
 4. Note `PruningService` limitation if using HTTPS RPC (`src/services/pruning.ts:105` omits `protocol`).
 
-### Phase 7 Status (In Progress — Mainnet Stack Running & Cross-Era Spot-Checks Passed)
+### Phase 7 Status (In Progress — Tests 1, 2, 3, 5 & PoS `10,001` Passed; Syncing to `325,000`)
 - **Target daemon**: `192.168.0.207` (`15714` P2P / `15715` RPC, `/Blackcoin More:28.4.2/`, protocol `70016`, `chain: "main"`, `txindex` + `coinstatsindex` synced at `6,160,649`+, `initialblockdownload: false`, `listwallets: []`).
 - **Docker stack (`blackcore-mainnet` network)**: `blackcore-mongo` (`blackcore_mainnet` + `bws_mainnet`), `blackcore-node-mainnet` (`:3000`, `threads: 4`, syncing from genesis), `blackcore-bws-mainnet` (`:3232`, `messagebroker.js` + `bcmonitor.js` scoped to `blk.livenet` only + `bws.js`), and `blackcore-clients-mainnet` (`EDITOR=cat`, `BITCORE_CLI_CHAIN=blk`, `BITCORE_CLI_NETWORK=mainnet`, `bitcore-cli` `11.12.1`).
 - **Live smoke checks passed**: `/block/0` (`000001faef25dec4…`, `version: 1`, `size: 186`), `/fee/2` (`{"feerate":0.001,"blocks":2}`), `/valid/blackcoin:` (`blk1q…` valid; `tblk1q…`/`blrt1q…` invalid), `BWC` (`livenet` `P2WPKH` `blk1qza4ma5llee58f4evgvts3xmlw667v2seqq48yn`, balance `0`), `bitcore-client` (`mainnet` `p2wpkh` `blk1qvp2qgqup883v477dfkwyyh273sknvj7rwgs0f8`, balance `0`).
 - **Test 1 — `BlkRpc` + `bitcore-lib-blk` cross-era spot-checks *(all 12 checks passed, `headerHashMatch: true`, `parsedSize === size`, `powOk: true` on PoW, missing tx → `null`, `estimateFee()` → `100` sat/vB)***:
   - `0` (2014 scrypt genesis, PoW, `v1`, `186B`, `vchBlockSig: 0B`), `1` (scrypt PoW, `v6`, `174B`), `10,000` (last PoW, scrypt, `v6`, `212B`).
-  - `10,001` (first PoS, scrypt, `v6`, 8 txs, `4,408B`, `vchBlockSig: 70B`, `tx1 vout[0]: ""`, `tx2` v1 spend `558B`), `10,002` (PoS, `v6`, 3 txs, `1,004B`, `vchBlockSig: 71B`, `tx2` v1 spend `524B`).
+  - `5,001` (first PoS overall — hybrid PoW/PoS era `5,001..10,000` contains `2,553` PoS blocks), `10,000` (last PoW block, scrypt, `v6`, `212B`).
+  - `10,001` (first pure-PoS block, scrypt, `v6`, 8 txs, `4,408B`, `vchBlockSig: 70B`, `tx1 vout[0]: ""`, `tx2` v1 spend `558B`), `10,002` (PoS, `v6`, 3 txs, `1,004B`, `vchBlockSig: 71B`, `tx2` v1 spend `524B`).
   - `1,000,000` (`v7` double-SHA256 PoS, `v1` tx, `400B`, `70B` sig), `2,000,000` (`536870912` BIP-9 PoS, `v1` tx, `446B`, `71B` sig), `3,000,000` (`v7` PoS, `v1` tx, `401B`, `71B` sig), `4,000,000` (`536870912` PoS, `v1` tx, `403B`, `71B` sig).
   - `5,000,000` (`536870912` PoS, **`v2` tx / `nTime: 0`**, `395B`, `71B` sig), **tip `6,160,653`** (`536870916` PoS, **30 txs, `v2` tx**, `9,628B`, `70B` sig, `tx1 vout[0]: ""` `283B`, `tx2` `323B`).
 - **Test 2 — `BlackcoinVerificationPeer` + MongoDB invariants *(passed on `0..4,000`)***:
   - `blackcore_mainnet` (`4,001` blocks, `26,118` txs, `88,188` coins, `v1–v6` scrypt PoW): `unprocessed: 0`, `falseAddrs: 0`, `badRewards: 0`, `negNonCoinstake: 0`, `badFeeData: 0`.
   - `BlackcoinVerificationPeer` on real mainnet ranges `0..200` and `3,800..4,000`: **`402/402 passed, 0 failed`** (`exit 0`).
-  - **PoS transition verified (`10,000..10,200`; DB synced through height `17,358`)**: `BlackcoinVerificationPeer` **`201/201 passed, 0 failed`** (`exit 0`); `blackcore_mainnet` (`17,360` blocks, `77,893` txs, `9,912+` coinstake txs, `255,940` coins) has `unprocessed: 0`, `falseAddrs: 0`, `badRewards: 0`, `negNonCoinstake: 0`, `badFeeData: 0`. Last PoW block is `10,000` (`nLastPOWBlock = 10000`); first real PoS block is `10,001` (`version: 6`, `size: 4,408`, `transactionCount: 8`, `reward: 31,870,337`, `feeData.feeTotal: 2,060,000`, coinstake `749ae4f8…` `fee: -31,870,337`, exact negative mirror of `reward`, empty `vout[0]` `""`, `value: 0`).
+  - **PoS transition verified (`10,000..10,200`; DB synced through height `17,358`)**: `BlackcoinVerificationPeer` **`201/201 passed, 0 failed`** (`exit 0`); `blackcore_mainnet` (`17,360` blocks, `77,893` txs, `9,912+` coinstake txs, `255,940` coins) has `unprocessed: 0`, `falseAddrs: 0`, `badRewards: 0`, `negNonCoinstake: 0`, `badFeeData: 0`. First PoS block overall is **`5,001`** (`2fac9021…`, coinstake `2f27bd6d…`, `fee: -48,055,753`); `5,001..10,000` is the hybrid PoW/PoS era (`2,553` PoS blocks); last PoW block is **`10,000`** (`nLastPOWBlock = 10000`); first **pure-PoS** block is **`10,001`** (`version: 6`, `size: 4,408`, `transactionCount: 8`, `reward: 31,870,337`, `feeData.feeTotal: 2,060,000`, coinstake `749ae4f8…` `fee: -31,870,337`, exact negative mirror of `reward`, empty `vout[0]` `""`, `value: 0`).
 - **Test 3 — `bwsKeys`, `x-reprocess`, and cross-network guards *(passed live, `allowRegtest` unset)***:
   - Socket.IO `/BLK/mainnet/wallets`: bad `bwsKey` → `failure: Authentication failed`; valid `bwsKey` + bad sig → `failure: Authentication failed`; valid `bwsKey` + valid sig → joined cleanly. *(Use default Socket.IO transport matching `v8.ts`.)*
   - `POST /api/BLK/mainnet/wallet/:pubKey`: bad `x-reprocess` → HTTP `401` (`Authentication failed`); valid `bwsKeys[0]` `x-reprocess` → HTTP `200`.
@@ -295,14 +296,28 @@ Design matches `BCH`/`DOGE`/`LTC`: keep `src/modules/bitcoin/VerificationPeer.ts
 
 ---
 
-## Phase 8 (Deferred) — `packages/insight` Explorer UI
+## Phase 8 — `packages/insight` Explorer UI *(Implemented & Running Locally)*
 
-Deferred until after Phase 6 (`testnet`) validation. Scope decision: **`mainnet` and `testnet` only** (matching upstream Insight — no `rBLK` tile), configured via `REACT_APP_API_ROOT` and `REACT_APP_SUPPORTED_CURRENCIES` with local `BLK.svg` icon fallback, `BLK` search regexes, and PoS coinstake fee/empty-address guards.
+Scope decision: **`mainnet` (`BLK`) and `testnet` (`tBLK`) only** (matching upstream Insight — no `rBLK` tile), configured via `REACT_APP_*` env vars with local `BLK.svg` icon fallback, `BLK` search regexes, PoS coinstake fee/empty-address guards, and CoinPaprika spot price + 24h sparkline (skipped on `testnet`).
 
-- **Optional `BLK` price feed (verified live — CoinPaprika free public API, no key, `access-control-allow-origin: *`)**:
-  - Spot price: `GET https://api.coinpaprika.com/v1/tickers/blk-blackcoin` (`quotes.USD.price`, `max-age=30`, `20,000` req/month limit).
-  - 24h sparkline: `GET https://api.coinpaprika.com/v1/tickers/blk-blackcoin/historical?start=<ISO_WITHIN_24H>&interval=1h` (free plan returns HTTP `402` if `start` > 24h ago — compute `start` dynamically, e.g. `now - 23h`).
-  - Caveats: skip price calls on `testnet` (`tBLK`), keep `[0]?.rate` guards, do not display `ath_price` (outlier `$629.69` observed; `volume_24h` ~$4.49), and add proxy caching if traffic grows.
+### Phase 8 Status (Implemented & Live Against Mainnet)
+- **Installed & built in Docker** (`node:26.13.1-trixie`): `npm run insight:install -- --no-audit --no-fund` (`1,653` packages); built with `GENERATE_SOURCEMAP=false`, `NODE_OPTIONS="--openssl-legacy-provider"`, `REACT_APP_API_ROOT=http://127.0.0.1:3000/api`, `REACT_APP_SUPPORTED_CURRENCIES=BLK`, `REACT_APP_SHOW_TESTNET_TILES=false` (prevents red `tBLK` tile while only mainnet is running; flip to `true` when both networks are served under the same API root).
+  - **Build & VM sizing gotcha:** initial un-capped Webpack build on Colima's default `2 GiB` VM triggered the OOM killer on `blackcore-mongo` (`Exited (137)` at height `33,181`). Resized Colima to **`4 CPUs / 6 GiB RAM`** (`colima stop && colima start --cpu 4 --memory 6`, Docker limit `5.772 GiB`): Insight now builds cleanly in **`11s`** (`main.9cdc85cf.js`). On `2 GiB` VMs, keep `--max-old-space-size=900`.
+- **Files changed in `packages/insight`**:
+  - `src/assets/images/BLK.svg`: local Blackcoin emblem (avoids 5 `bitpay.com` 404s).
+  - `src/utilities/constants.ts`: env-driven `REACT_APP_API_ROOT`, `REACT_APP_API_ROOT_ETH`, `REACT_APP_SUPPORTED_CURRENCIES`, `REACT_APP_SHOW_TESTNET_TILES`, `colorCodes.BLK`/`TBLK`, CoinPaprika URLs.
+  - `src/utilities/helper-methods.ts`: `getCurrencyLogo()`, `getName()` (`'Blackcoin'`), empty `address === ''` handling in `getAddress()`, and `!url` guard in `urlSafetyCheck()`.
+  - `src/utilities/search-helper-methods.ts`: `BLK` mainnet (`B`/`b`, `blk1…`), testnet (`tblk1…`, shared `[2mn]`), 64-hex hashes, and block heights.
+  - `src/pages/index.tsx`, `src/components/currency-tile.tsx`, `src/components/chain-header.tsx`, `src/components/pill.tsx`, `src/components/icons/sup-currency-logo.tsx`, `src/pages/search.tsx`: optional `network` prop for `BLK`/`tBLK` tiles, local logo helper, `[0]?.rate` guard, CoinPaprika spot + 24h sparkline (skipped on `testnet`).
+  - `src/components/block-details.tsx`: fixed **2 upstream Insight bugs** causing *"There are no transactions involving this block."* — (1) resolve `_summary.hash || block` before calling `/block/:blockHash/coins/100/:pg` (endpoint expects hash, not numeric height); (2) always fetch page `1` and reset `pageNumber` (`setPageNumber(2)` after fetch) when `[baseUrl, block]` changes, clearing stale `summary`/`tip`/`transactionList`/`error`/`isLoadingMoreData` and gating initial + `loadMore()` responses with `requestIdRef` (with `nProgress.done()` scoped to the active request plus cleanup).
+  - `src/utilities/models.ts`, `src/pages/transaction.tsx`, `src/components/transaction-summary.tsx`, `src/components/transaction-details.tsx`: `coinstake` detection, `POS REWARD` chip/summary instead of negative fees, `Empty (PoS marker)` label for empty `vout[0]`, and `isOpReturn` empty-script guard.
+  - **Minor API note observed**: `bitcore-node` returned `"locktime": -1` vs `blackmored` RPC `"locktime": 0` on historical `v1` tx `31fee1df…` (block `5,000`, `196B`, `fee: 10,000`); harmless display difference worth checking if strict parity is wanted.
+- **Serving locally (`blackcore-insight-mainnet`, `127.0.0.1:4000:4000`)**: `App.tsx:26` sets `<BrowserRouter basename={'/insight'}>`, so `http://127.0.0.1:4000/` returns `302` → **`http://127.0.0.1:4000/insight/`** (verified HTTP `200` on `/insight/`, `/BLK/mainnet/blocks`, `main.js`, `api :3000`, and `bws :3232`).
+- **CoinPaprika price feed**:
+  - Spot price: `GET https://api.coinpaprika.com/v1/tickers/blk-blackcoin` (`quotes.USD.price`, `access-control-allow-origin: *`, `max-age=30`, `20,000` req/month).
+  - 24h sparkline: `GET https://api.coinpaprika.com/v1/tickers/blk-blackcoin/historical?start=<now-23h>&interval=1h` (returns **23** hourly points; free plan returns HTTP `402` if `start` > 24h ago; matches upstream Insight's hardcoded `'23 Hours'` dropdown in `chain-header.tsx:88`, clamped via `Math.max(0, priceList.length - hours)`).
+  - Caveats: Exchange Rate card is hidden on `testnet`, do not display `ath_price` (outlier `$629.69`; low `volume_24h` ~$4.49), `PriceMetadataSpan` guards short arrays (`!lastPrice || prices.length < 2 || !startPrice`) and clamps with `Math.max(0, prices.length - hours)`, and cache behind Nginx/HAProxy for higher traffic.
+- **Still open**: test `tBLK` tile when both mainnet & testnet APIs are up together, optionally make `basename`/`homepage` configurable for root `/` hosting on `explorer.blackcoin.dev`, and verify modern PoS v3 blocks (`325,000+`) once mainnet sync reaches `325,000`.
 
 ---
 
@@ -335,4 +350,4 @@ All other Blackcoin code lives in new, conflict-free directories (`packages/bitc
 1. **Dependency/build environment**: Docker (`node:26.13.1` + `npm@11.20.0`).
 2. **Wallets**: send/receive only (no staking). Still keep PoS coinstake handling in `bitcore-node` indexing (isolated inside `src/modules/blackcoin/`: `transaction.ts`, `block.ts`, `VerificationPeer.ts`, plus `BLKStateProvider.getBlockFee()`) because the chain itself contains PoS blocks.
 3. **Fee estimation**: return raw `mempoolminfee` (`getmempoolinfo`, fallback `relayfee` if needed) with no custom floor/multiplier.
-4. **Scope**: `bitcore-lib-blk`, `crypto-wallet-core`, `crypto-rpc`, `bitcore-node`, `bitcore-client`, `bitcore-cli`, `bitcore-wallet-client`, and `bitcore-wallet-service` implemented & verified on regtest; `packages/insight` remains deferred.
+4. **Scope**: `bitcore-lib-blk`, `crypto-wallet-core`, `crypto-rpc`, `bitcore-node`, `bitcore-client`, `bitcore-cli`, `bitcore-wallet-client`, and `bitcore-wallet-service` implemented & verified on regtest; `packages/insight` implemented and running locally against mainnet (`mainnet`/`testnet` scope only).

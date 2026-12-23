@@ -385,7 +385,7 @@ When placing services behind a reverse proxy (e.g., Nginx Proxy Manager, Nginx, 
 |---|---|---|
 | `api.blackcoin.dev` | `http://127.0.0.1:3000` (`blackcore-node-<env>:3000`) | REST `/api/BLK/<env>/...` **and** Socket.IO `/socket.io/` (requires WebSocket upgrade) |
 | `wallet.blackcoin.dev` | `http://127.0.0.1:3232` (`blackcore-bws-<env>:3232`) | BWS API mounted at `basePath` (`/bws/api` by default — client URL is `https://wallet.blackcoin.dev/bws/api`) |
-| `explorer.blackcoin.dev` | Static build / container for `packages/insight` | *(Deferred — `packages/insight/src/utilities/constants.ts:2` currently hardcodes `https://api.bitcore.io/api`)* |
+| `explorer.blackcoin.dev` | `http://127.0.0.1:4000` (`blackcore-insight-<env>:4000` serving `packages/insight/build/`) | Built with `REACT_APP_API_ROOT=https://api.blackcoin.dev/api`, `REACT_APP_SUPPORTED_CURRENCIES=BLK`, `REACT_APP_SHOW_TESTNET_TILES=true` (when both networks are live). Note: `App.tsx:26` sets `<BrowserRouter basename={'/insight'}>`, so root `/` redirects `302` → `/insight/` unless `basename`/`homepage` are changed. |
 | `npm.blackcoin.dev` | Reverse proxy admin UI (e.g. Nginx Proxy Manager) | Restrict by VPN/IP allowlist + strong auth; never proxy `blackcore-mongo` (`27017`) or `messagebroker` (`3380`) |
 
 #### Source-Verified Proxy Requirements & Gotchas
@@ -515,6 +515,7 @@ backend bitcore_bws
 | **MongoDB 4.4 shell** | Does **not** support optional chaining (`?.`). | `mongo:4.4` |
 | **Mocha in Docker** | Always use `--rm --exit`. `bitcore-cli` `prompts.test.ts` hangs without a TTY (run `build/test/utils.test.js` directly). BWS `test/utils.test.ts` intentionally prints `error ::` stack traces for negative-path tests while passing (`✔`). | `packages/bitcore-cli/test/prompts.test.ts`, `packages/bitcore-wallet-service/test/utils.test.ts` |
 | **Destructive rebuild** | Stop `blackcore-node-<ENV>` and `blackcore-bws-<ENV>` **before** running `rm -rf packages/*/build packages/*/ts_build && npm ci --no-audit --no-fund` (they run directly from the bind mount). | Root `package.json` |
+| **Insight build OOM** | On Colima's default `2 GiB` VM, uncapped Webpack OOM-kills `blackcore-mongo` — pass `GENERATE_SOURCEMAP=false` and `NODE_OPTIONS="--openssl-legacy-provider --max-old-space-size=900"`. Better: resize Colima (`colima stop && colima start --cpu 4 --memory 6`), which builds cleanly in `~11s`. | `packages/insight/package.json` |
 
 ---
 
