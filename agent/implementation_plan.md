@@ -60,7 +60,9 @@ Copy from **`packages/bitcore-lib`** (not `bitcore-lib-ltc`, so Schnorr, Taproot
      - `Block.fromRaw(buf)` — **wire format** (with `nFlags` under `SER_POSMARKER`), matching P2P `block` messages (`bitcore-p2p` prefers `fromRaw`).
    - **Define static `Block.fromRaw(buf)` (wire parser) and `Block.prototype.toRaw()` (wire serializer), plus truthy `Block.prototype.fromRaw` marker.** `bitcore-p2p`'s `commands/block.js:28-41` checks `this.Block.prototype.fromRaw` / `toRaw` to select wire parsing, then invokes the static `Block.fromRaw(payload)` and instance `block.toRaw()`. If the prototype properties are absent, the P2P path silently falls back to disk `fromBuffer`/`toBuffer`. Keep the native `new Block(buf)` / `Block._fromBufferReader` disk-format (no `nFlags`) so the base worker's `multiThreadSync` callback and RPC path remain correct.
    - Align `toBuffer()` / `toRaw()` consistently with `size` reporting.
-   - **`lib/block/merkleblock.js`**: track `opts.invalid` in `_traverseMerkleTree()` when flags/hashes are exhausted or child traversal returns `null`; return `false` from `validMerkleTree()` and `hasTransaction()`, and throw `errors.MerkleBlock.InvalidMerkleTree()` from `filterdTxsHash()`.
+   - **`lib/block/merkleblock.js`**: track `opts.invalid` in `_traverseMerkleTree()` when flags/hashes are exhausted (fixing off-by-one) or child traversal returns `null`; validate root in `hasTransaction()`, reject empty/invalid trees, support single-tx proof extraction, and validate before extracting matches in `filterdTxsHash()` (`8151649ce`).
+   - **`lib/block/blockheader.js` (`FutureDrift`)**: network-aware `validTimestamp()` matching Blackcoin More (`+15s` post-Protocol V2, `+10m` legacy, `+24h` regtest) instead of Bitcoin's `+2h` (`8151649ce`).
+   - **Consensus checks & RBF disabled (`8151649ce`)**: `Transaction.verify()` compares stripped/non-witness size against `MAX_BLOCK_SIZE` and rejects empty-output non-coinbase/non-coinstake txs; `_estimateSize()` adds 4B `nTime` for `version < 2`; BIP125 RBF signaling is disabled across CWC `BLKTxProvider`, BWS `BlkChain.getBitcoreTx()`, and BWC `Utils.buildTx()` (`sequenceNumber` stays `0xffffffff`).
 7. **`lib/transaction/transaction.js`**:
    - Keep `CURRENT_VERSION = 2` and **always create/sign new transactions as v2** (never v1).
    - Keep **read/deserialization** (and txid/sighash) support for historical v1 transactions: when `(version | 0) < 2` (signed int32 comparison), read/write `uint32_t nTime` immediately after `version` so syncing/verifying historical `testnet`/`mainnet` blocks works.
@@ -298,6 +300,11 @@ Design matches `BCH`/`DOGE`/`LTC`: keep `src/modules/bitcoin/VerificationPeer.ts
   - Authorized `bwsKey` joined `/BLK/regtest/wallets` cleanly (0 failures) alongside `/BLK/regtest/inv`.
   - `POST /api/BLK/regtest/wallet/:pubKey`: invalid `x-reprocess` rejected with HTTP `401`; valid `bwsKeys[0]` `x-reprocess` accepted with HTTP `200` (wallet `038aa3d8...`, address `blrt1q34q2...`).
   - Live push events received on `/BLK/regtest/wallets` and `/BLK/regtest/inv`: `coin` (`25000000` sats, `walletsCount: 1`), `tx` (`aba0b87b...`, `walletsCount: 1`), and `block` (`8a3f430e...`). *(Note: `bitcore-node` only emits `coin`/`tx` events at mempool height `< SpentHeightIndicators.minimum`, so on an actively staking regtest node a tx mined before `blackmored`'s P2P trickle `inv` fires emits only `block`.)*
+
+### Full 71-Commit Audit & Fix Verification (`11.12.2`, `HEAD = 8151649ce`)
+- Audited commits `bdf5d3174`..`0ce0b3e33` against `blackcoin-more-284` and applied 5 verified fixes in **`8151649ce`** (`FutureDrift`, stripped tx size + empty-output checks, v1 `nTime` in `_estimateSize()`, `MerkleBlock` single-tx proof + root/flag validation, and disabling BIP125 RBF across CWC/BWS/BWC).
+- Clean Docker compile (`crypto-wallet-core`, `bitcore-wallet-service`, `bitcore-wallet-client`, `bitcore-node`) exited `0`; targeted compiled BLK suites passed **`29/29`** (`bitcore-lib-blk` full suite: `2,705 passing, 1 pending`).
+- Live `blackcore-node-mainnet` resolves `@bitpay-labs/bitcore-lib-blk@11.12.2` and `@bitpay-labs/crypto-wallet-core@11.12.2` and is syncing past **`345,102`** (`2014-08-23T12:38:08Z`, `version: 7`, `feeTotal: 10000`).
 
 ---
 

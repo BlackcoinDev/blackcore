@@ -3,7 +3,7 @@
 Authoritative guide for setting up, running, verifying, and tearing down **`regtest`**, **`testnet`**, and **`mainnet`** environments for `blackcore` inside Docker (this guide covers the `blackcore` stack only — **not** building or managing the `blackmored` daemon).
 
 > [!IMPORTANT]
-> **Verify before assuming.** Every path, port, env var, config key, and command in this file was cross-verified against the source code and the live running `blackcore-mainnet` Docker stack on `v11` (`HEAD = 1b3ab783f`). Re-check source files if the repo changes.
+> **Verify before assuming.** Every path, port, env var, config key, and command in this file was cross-verified against the source code and the live running `blackcore-mainnet` Docker stack on `v11` (`11.12.2`, `HEAD = 8151649ce`). Re-check source files if the repo changes.
 
 ---
 
@@ -542,7 +542,7 @@ backend bitcore_bws
    curl -s http://blackcore-node-<ENV>:3000/api/BLK/<ENV>/valid/blackcoin:<VALID_ADDR_FOR_ENV>
    ```
    Expect `/fee/2` → `{"feerate":0.001,"blocks":2}` (`blocks` echoes URL target; `feerate` stays at Blackcoin's `0.001` BLK/kB consensus floor).
-4. **Clients loaded**: `bitcore-cli --version` → `11.12.1`, `EDITOR=cat`.
+4. **Clients loaded**: `bitcore-cli --version` → `11.12.2`, `EDITOR=cat`.
 
 ---
 
