@@ -24,3 +24,7 @@ bitcore-lib.js
 bitcore-lib.min.js
 bitcore-test.local.config.json
 .worktrees
+
+# Blackcoin Docker Compose env and local configs
+.env.blk
+docker/blk/config/

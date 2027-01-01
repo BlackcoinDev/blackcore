@@ -51,7 +51,7 @@ Verified against:
 
 ---
 
-## 3. Standard 4-Container Stack Layout
+## 3. Standard 4-Container Stack Layout (+ Optional 5th Insight Container)
 
 Each environment `<env>` (`regtest` | `testnet` | `mainnet`) runs on its own Docker bridge network `blackcore-<env>`:
 
@@ -61,11 +61,13 @@ Each environment `<env>` (`regtest` | `testnet` | `mainnet`) runs on its own Doc
 | `blackcore-node-<env>` | `node:26.13.1-trixie` | `/app/packages/bitcore-node` | `node build/src/server.js` | **`127.0.0.1:3000:3000`** *(API + Socket.IO; use `3000:3000` only if LAN access is intended)* |
 | `blackcore-bws-<env>` | `node:26.13.1-trixie` | `/app/packages/bitcore-wallet-service` | `/tmp/start-bws.sh` | **`127.0.0.1:3232:3232`** *(BWS REST API; use `3232:3232` only if LAN access is intended)* |
 | `blackcore-clients-<env>` | `node:26.13.1-trixie` | `/app` | symlink `bitcore-cli`, `sleep infinity` | **None** *(internal interactive shell only)* |
+| `blackcore-insight-<env>` *(optional)* | `node:26.13.1-trixie` | *(default)* | static HTTP server (`302 / → /insight/`, SPA fallback) | **`127.0.0.1:4000:4000`** *(serves `packages/insight/build/` `:ro`)* |
 
 ### Host-Level Service Exposure Rules
 - **Expose to host (loopback recommended for dev):**
   - `blackcore-node-<env>` → `3000` (`/api/BLK/<env>/...` REST + Socket.IO)
   - `blackcore-bws-<env>` → `3232` (`/bws/api/...`)
+  - `blackcore-insight-<env>` *(optional)* → `4000` (`/insight/` explorer UI)
   - `blackcore-mongo` → `127.0.0.1:27017` (**never** bind unauthenticated MongoDB to `0.0.0.0`)
 - **Do NOT expose to host:**
   - `messagebroker.js` (`127.0.0.1:3380` inside `blackcore-bws-<env>` — internal BWS pub/sub only)
@@ -328,13 +330,19 @@ Replace `<ENV>` (`regtest` | `testnet` | `mainnet`), `<CLI_NET>` (`regtest` | `t
 docker network create blackcore-<ENV>
 
 # 2. Start MongoDB (first time) OR connect existing blackcore-mongo to the new network
-# First time:
+# First time (use a named volume so recreating the container preserves synced data easily):
 docker run -d --name blackcore-mongo \
   --network blackcore-<ENV> --network-alias mongo \
   -p 127.0.0.1:27017:27017 \
+  -v blackcore-mongo-data:/data/db \
   mongo:4.4
 # Existing container:
 # docker network connect --alias mongo blackcore-<ENV> blackcore-mongo
+# Re-attaching an existing anonymous volume (find via `docker volume ls`):
+#   -v <DATA_DB_VOLUME>:/data/db -v <CONFIGDB_VOLUME>:/data/configdb
+# If recreating after an unclean stop, clear any stale syncing lock before starting node:
+#   docker exec blackcore-mongo mongo blackcore_<ENV> --quiet \
+#     --eval 'db.state.updateOne({}, {$unset: {"syncingNode:BLK:<ENV>": ""}})'
 
 # 3. Start bitcore-node (exposes REST + Socket.IO on host loopback; drop 127.0.0.1: only if LAN access is intended)
 docker run -d --name blackcore-node-<ENV> \
@@ -375,7 +383,46 @@ docker run -dit --name blackcore-clients-<ENV> \
   -w /app \
   node:26.13.1-trixie \
   sh -c 'ln -sf /app/packages/bitcore-cli/bin/bitcore-cli /usr/local/bin/bitcore-cli && mkdir -p /root/.wallets && exec sleep infinity'
+
+# 6. (Optional) Build and start Insight explorer on http://127.0.0.1:4000/insight/
+#    Note: packages/insight has its own lockfile/node_modules outside the root workspace.
+docker run --rm -v <REPO_PATH>:/app -w /app node:26.13.1-trixie \
+  npm run insight:install -- --no-audit --no-fund
+
+#    Use REACT_APP_SHOW_TESTNET_TILES=true only when both mainnet & testnet APIs share the same API root.
+#    --max-old-space-size=900 keeps the build safe on 2 GiB Docker VMs (omit/raise on 6 GiB+ VMs).
+docker run --rm \
+  -e REACT_APP_API_ROOT=http://127.0.0.1:3000/api \
+  -e REACT_APP_SUPPORTED_CURRENCIES=BLK \
+  -e REACT_APP_SHOW_TESTNET_TILES=false \
+  -e GENERATE_SOURCEMAP=false -e CI=true \
+  -e NODE_OPTIONS="--openssl-legacy-provider --max-old-space-size=900" \
+  -v <REPO_PATH>:/app -w /app/packages/insight \
+  node:26.13.1-trixie npm run build
+
+docker run -d --name blackcore-insight-<ENV> \
+  --network blackcore-<ENV> \
+  -p 127.0.0.1:4000:4000 \
+  -v <REPO_PATH>/packages/insight/build:/srv:ro \
+  node:26.13.1-trixie node -e '
+const http = require("http"), fs = require("fs"), path = require("path");
+const root = "/srv";
+const mime = { ".html":"text/html", ".js":"application/javascript", ".css":"text/css", ".svg":"image/svg+xml", ".png":"image/png", ".json":"application/json", ".ico":"image/x-icon", ".woff2":"font/woff2", ".txt":"text/plain" };
+http.createServer((req, res) => {
+  let urlPath;
+  try { urlPath = decodeURIComponent((req.url || "/").split("?")[0]); }
+  catch { res.writeHead(400, { "Content-Type": "text/plain" }); return res.end("Bad Request"); }
+  if (urlPath === "/") { res.writeHead(302, { Location: "/insight/" }); return res.end(); }
+  let file = path.resolve(root, "." + path.normalize("/" + urlPath));
+  if (file !== root && !file.startsWith(root + path.sep)) { res.writeHead(403); return res.end(); }
+  if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(root, "index.html");
+  res.writeHead(200, { "Content-Type": mime[path.extname(file)] || "application/octet-stream" });
+  fs.createReadStream(file).on("error", () => { if (!res.headersSent) res.writeHead(404); res.end(); }).pipe(res);
+}).listen(4000, "0.0.0.0");
+'
 ```
+
+*(See [agent/DockerSetup.md](DockerSetup.md) for a condensed copy-paste guide to recreating, stopping, resuming, and verifying all 5 containers.)*
 
 ### 7.1 Reverse Proxy Setup (Public Hostnames + TLS)
 

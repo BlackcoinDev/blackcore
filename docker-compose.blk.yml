@@ -1,0 +1,125 @@
+# Non-invasive Blackcoin (BLK) stack — leaves upstream Dockerfile & docker-compose.yml untouched.
+#
+# Production (baked images, restart: unless-stopped):
+#   docker compose --env-file .env.blk -f docker-compose.blk.yml up -d --build
+#
+# Development (bind-mounts repo, no image rebuilds):
+#   docker compose --env-file .env.blk -f docker-compose.blk.yml -f docker-compose.blk.dev.yml up -d
+#
+# Optional CLI / BWC toolbox container:
+#   docker compose --env-file .env.blk -f docker-compose.blk.yml --profile clients up -d
+
+services:
+  mongo:
+    image: mongo:4.4
+    container_name: blackcore-mongo
+    restart: unless-stopped
+    ports:
+      - "${BLK_MONGO_BIND:-127.0.0.1:27017}:27017"
+    volumes:
+      - blackcore-mongo-data:/data/db
+    networks:
+      blackcore:
+        aliases:
+          - mongo
+
+  bitcore-node:
+    build:
+      context: .
+      dockerfile: docker/blk/Dockerfile.backend
+      target: bitcore-node
+    image: blackcore-node:local
+    container_name: blackcore-node-${BLK_ENV:-mainnet}
+    restart: unless-stopped
+    stop_grace_period: 45s
+    depends_on:
+      - mongo
+    environment:
+      BITCORE_CONFIG_PATH: /tmp/node.config.json
+    ports:
+      - "${BLK_NODE_BIND:-127.0.0.1:3000}:3000"
+    volumes:
+      - "${BLK_CONFIG_DIR:-./docker/blk/config}/blackcore.${BLK_ENV:-mainnet}.config.json:/tmp/node.config.json:ro"
+    networks:
+      blackcore:
+        aliases:
+          - "blackcore-node-${BLK_ENV:-mainnet}"
+
+  bitcore-bws:
+    build:
+      context: .
+      dockerfile: docker/blk/Dockerfile.backend
+      target: bitcore-bws
+    image: blackcore-bws:local
+    container_name: blackcore-bws-${BLK_ENV:-mainnet}
+    restart: unless-stopped
+    depends_on:
+      - mongo
+      - bitcore-node
+    environment:
+      BWS_CONFIG_PATH: /tmp/bws.config.js
+      BWS_BLK_KEY: "${BLK_BWS_KEY:-livenet}"
+    ports:
+      - "${BLK_BWS_BIND:-127.0.0.1:3232}:3232"
+    volumes:
+      - "${BLK_CONFIG_DIR:-./docker/blk/config}/bws.${BLK_ENV:-mainnet}.config.js:/tmp/bws.config.js:ro"
+    networks:
+      blackcore:
+        aliases:
+          - "blackcore-bws-${BLK_ENV:-mainnet}"
+
+  insight:
+    build:
+      context: .
+      dockerfile: docker/blk/Dockerfile.insight
+      target: runtime
+      args:
+        REACT_APP_API_ROOT: "${INSIGHT_API_ROOT:-http://127.0.0.1:3000/api}"
+        REACT_APP_SUPPORTED_CURRENCIES: "${INSIGHT_SUPPORTED_CURRENCIES:-BLK}"
+        REACT_APP_SHOW_TESTNET_TILES: "${INSIGHT_SHOW_TESTNET_TILES:-false}"
+        NODE_MAX_OLD_SPACE_SIZE: "${NODE_MAX_OLD_SPACE_SIZE:-900}"
+    image: blackcore-insight:local
+    container_name: blackcore-insight-${BLK_ENV:-mainnet}
+    restart: unless-stopped
+    depends_on:
+      - bitcore-node
+    ports:
+      - "${BLK_INSIGHT_BIND:-127.0.0.1:4000}:4000"
+    networks:
+      - blackcore
+
+  clients:
+    profiles: ["clients"]
+    build:
+      context: .
+      dockerfile: docker/blk/Dockerfile.backend
+      target: bitcore-clients
+    image: blackcore-clients:local
+    container_name: blackcore-clients-${BLK_ENV:-mainnet}
+    restart: unless-stopped
+    stdin_open: true
+    tty: true
+    depends_on:
+      - bitcore-bws
+    environment:
+      EDITOR: cat
+      BITCORE_CLI_HOST: "http://blackcore-bws-${BLK_ENV:-mainnet}:3232/bws/api"
+      BITCORE_CLI_CHAIN: blk
+      BITCORE_CLI_NETWORK: "${BLK_ENV:-mainnet}"
+      BITCORE_CLI_DIR: /root/.wallets
+      BWS_URL: "http://blackcore-bws-${BLK_ENV:-mainnet}:3232/bws/api"
+      BITCORE_NODE_URL: "http://blackcore-node-${BLK_ENV:-mainnet}:3000/api"
+    volumes:
+      - blackcore-wallets:/root/.wallets
+    networks:
+      - blackcore
+
+volumes:
+  blackcore-mongo-data:
+    name: blackcore-mongo-data
+  blackcore-wallets:
+    name: blackcore-wallets
+
+networks:
+  blackcore:
+    name: "blackcore-${BLK_ENV:-mainnet}"

@@ -1,0 +1,63 @@
+# Development override for docker-compose.blk.yml
+# Bind-mounts the local repo into node:26.13.1-trixie so edits/recompiles
+# don't require rebuilding Docker images.
+#
+# Usage:
+#   docker compose --env-file .env.blk -f docker-compose.blk.yml -f docker-compose.blk.dev.yml up -d
+#   docker compose --env-file .env.blk -f docker-compose.blk.yml -f docker-compose.blk.dev.yml --profile clients up -d
+
+services:
+  bitcore-node:
+    image: node:26.13.1-trixie
+    build: !reset null
+    working_dir: /app/packages/bitcore-node
+    command: ["node", "build/src/server.js"]
+    volumes:
+      - .:/app
+      - "${BLK_CONFIG_DIR:-./docker/blk/config}/blackcore.${BLK_ENV:-mainnet}.config.json:/tmp/node.config.json:ro"
+
+  bitcore-bws:
+    image: node:26.13.1-trixie
+    build: !reset null
+    working_dir: /app/packages/bitcore-wallet-service
+    command: ["/tmp/start-bws.sh"]
+    volumes:
+      - .:/app
+      - "${BLK_CONFIG_DIR:-./docker/blk/config}/bws.${BLK_ENV:-mainnet}.config.js:/tmp/bws.config.js:ro"
+      - ./docker/blk/start-bws.sh:/tmp/start-bws.sh:ro
+
+  insight:
+    image: node:26.13.1-trixie
+    build: !reset null
+    command:
+      - node
+      - -e
+      - |
+        const http = require("http"), fs = require("fs"), path = require("path");
+        const root = "/srv";
+        const mime = { ".html":"text/html", ".js":"application/javascript", ".css":"text/css", ".svg":"image/svg+xml", ".png":"image/png", ".json":"application/json", ".ico":"image/x-icon", ".woff2":"font/woff2", ".txt":"text/plain" };
+        http.createServer((req, res) => {
+          let urlPath;
+          try { urlPath = decodeURIComponent((req.url || "/").split("?")[0]); }
+          catch { res.writeHead(400, { "Content-Type": "text/plain" }); return res.end("Bad Request"); }
+          if (urlPath === "/") { res.writeHead(302, { Location: "/insight/" }); return res.end(); }
+          let file = path.resolve(root, "." + path.normalize("/" + urlPath));
+          if (file !== root && !file.startsWith(root + path.sep)) { res.writeHead(403); return res.end(); }
+          if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(root, "index.html");
+          res.writeHead(200, { "Content-Type": mime[path.extname(file)] || "application/octet-stream" });
+          fs.createReadStream(file).on("error", () => { if (!res.headersSent) res.writeHead(404); res.end(); }).pipe(res);
+        }).listen(4000, "0.0.0.0");
+    volumes:
+      - ./packages/insight/build:/srv:ro
+
+  clients:
+    image: node:26.13.1-trixie
+    build: !reset null
+    working_dir: /app
+    command:
+      - sh
+      - -c
+      - ln -sf /app/packages/bitcore-cli/bin/bitcore-cli /usr/local/bin/bitcore-cli && mkdir -p /root/.wallets && exec sleep infinity
+    volumes:
+      - .:/app
+      - blackcore-wallets:/root/.wallets

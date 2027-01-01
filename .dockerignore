@@ -30,3 +30,8 @@ packages/*/ts_build
 **/logs
 **/pids
 *.log
+
+# Blackcoin Docker Compose env and local runtime configs (mounted at runtime)
+.env
+.env.blk
+docker/blk/config/

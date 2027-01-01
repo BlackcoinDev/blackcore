@@ -1,0 +1,37 @@
+# syntax=docker/dockerfile:1
+
+FROM node:26.13.1-trixie AS base
+
+# Pin npm to root package.json's packageManager version (devEngines check).
+RUN npm install -g npm@11.20.0
+
+WORKDIR /bitcore
+
+# Copy full monorepo so workspace symlinks resolve local @bitpay-labs/* packages.
+# (.dockerignore excludes **/node_modules, packages/*/build, packages/*/ts_build, .git, logs.)
+COPY . .
+
+# Installs workspace deps and triggers root postinstall -> npm run compile.
+RUN npm ci --no-audit --no-fund --include=optional --foreground-scripts
+
+# ---------- bitcore-node ----------
+FROM base AS bitcore-node
+WORKDIR /bitcore/packages/bitcore-node
+EXPOSE 3000
+CMD ["node", "./build/src/server.js"]
+
+# ---------- bitcore-wallet-service (BLK-scoped bcmonitor) ----------
+FROM base AS bitcore-bws
+COPY docker/blk/start-bws.sh /usr/local/bin/start-bws.sh
+RUN chmod +x /usr/local/bin/start-bws.sh
+WORKDIR /bitcore/packages/bitcore-wallet-service
+EXPOSE 3232
+CMD ["/usr/local/bin/start-bws.sh"]
+
+# ---------- CLI / BWC toolbox ----------
+FROM base AS bitcore-clients
+RUN ln -sf /bitcore/packages/bitcore-cli/bin/bitcore-cli /usr/local/bin/bitcore-cli \
+  && mkdir -p /root/.wallets
+ENV EDITOR=cat
+WORKDIR /bitcore
+CMD ["sleep", "infinity"]
