@@ -107,6 +107,25 @@
     "es5-ext": false,
     "highlight.js": false,
     "protobufjs": false,
-    "sinon": false
+    "sinon": false,
+    "bcrypt@6.0.0": true,
+    "geckodriver": false,
+    "edgedriver": false,
+    "fsevents": false,
+    "bufferutil@4.1.0": true,
+    "cbor-extract@2.2.2": true,
+    "esbuild@0.18.20": true,
+    "esbuild@0.14.54": true,
+    "esbuild@0.28.2": true,
+    "esbuild@0.25.12": true,
+    "keccak@3.0.4": true,
+    "leveldown@6.1.1": true,
+    "secp256k1@3.8.1": true,
+    "secp256k1@4.0.5": true,
+    "secp256k1@5.0.1": true,
+    "utf-8-validate@6.0.6": true,
+    "@swc/core@1.16.2": true,
+    "tiny-secp256k1@2.2.5": true,
+    "tiny-secp256k1@1.1.7": true
   }
 }

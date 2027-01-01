@@ -57,7 +57,7 @@ flowchart LR
 
 ## 3. Platform & SDK Options
 
-Because `@bitpay-labs/bitcore-lib-blk` (`11.12.1`) and `@bitpay-labs/bitcore-wallet-client` (`11.12.1`) are TypeScript/JavaScript packages, platform choice primarily determines how directly you can reuse BWC:
+Because `@bitpay-labs/bitcore-lib-blk` (`11.12.2`) and `@bitpay-labs/bitcore-wallet-client` (`11.12.2`) are TypeScript/JavaScript packages, platform choice primarily determines how directly you can reuse BWC:
 
 | Option | Reuse of BWC + `bitcore-lib-blk` | Pros | Cons / Friction |
 | --- | --- | --- | --- |
@@ -69,7 +69,7 @@ Because `@bitpay-labs/bitcore-lib-blk` (`11.12.1`) and `@bitpay-labs/bitcore-wal
 
 | Repository | Stack | Status / BWC Line | Recommendation |
 | --- | --- | --- | --- |
-| **[`bitpay/bitpay-app`](https://github.com/bitpay/bitpay-app)** *(current official BitPay app)* | React Native + TypeScript + Redux (`MIT`, Node `>=20`, Yarn) | Active; uses `@bitpay-labs/bitcore-wallet-client` `11.10.6` (same `v11` line as our `11.12.1` monorepo) | **Use as fork base or reference** |
+| **[`bitpay/bitpay-app`](https://github.com/bitpay/bitpay-app)** *(current official BitPay app)* | React Native + TypeScript + Redux (`MIT`, Node `>=20`, Yarn) | Active; uses `@bitpay-labs/bitcore-wallet-client` `11.10.6` (same `v11` line as our `11.12.2` monorepo) | **Use as fork base or reference** |
 | **[`bitpay/wallet`](https://github.com/bitpay/wallet)** *(legacy Copay)* | Ionic (`ionic-angular` v3) + Angular + Cordova + Electron | Superseded; final releases ~July 2022 (`v12.12.2`), pre-`v11` BWC with `patch:bwc` hacks | **Skip** — outdated mobile/Cordova tooling and security deps |
 
 #### `bitpay/bitpay-app`: Fork & Strip vs. Fresh Minimal App
@@ -80,7 +80,7 @@ Because `@bitpay-labs/bitcore-lib-blk` (`11.12.1`) and `@bitpay-labs/bitcore-wal
   - *Pros*: Much smaller binary, zero BitPay/Braze/Card bloat, easier long-term maintenance; borrow `bitpay-app`'s exact BWC wrapper, polyfills, and storage/biometric patterns.
   - *Cons*: More initial UI scaffolding, especially if multisig is included in v1.
 - **Package distribution (applies to both approaches)**:
-  - `bitpay-app` installs `@bitpay-labs/bitcore-wallet-client` from npm (`11.10.6`). See **Package Distribution & Official npm Publishing** below for how to consume our BLK-enabled `11.12.1` packages (`bitcore-lib-blk`, `crypto-wallet-core`, `bitcore-wallet-client`).
+  - `bitpay-app` installs `@bitpay-labs/bitcore-wallet-client` from npm (`11.10.6`). See **Package Distribution & Official npm Publishing** below for how to consume our BLK-enabled `11.12.2` packages (`bitcore-lib-blk`, `crypto-wallet-core`, `bitcore-wallet-client`).
 
 ### Package Distribution & Official npm Publishing
 
@@ -101,8 +101,8 @@ Because `@bitpay-labs/bitcore-lib-blk` (`11.12.1`) and `@bitpay-labs/bitcore-wal
 
 Verified from `package.json` dependencies:
 
-- **`@bitpay-labs/crypto-wallet-core` (`11.12.1`)** pulls in multi-chain libraries unrelated to Blackcoin: `ethers`, `web3`, `xrpl`, `@solana/kit`, `@bitpay-labs/bitcore-lib-cash`, `-doge`, `-ltc` (`packages/crypto-wallet-core/package.json:29-48`).
-- **`@bitpay-labs/bitcore-wallet-client` (`11.12.1`)** pulls in `kbpgp`, `sjcl`, `bip38`, `superagent`, and `request-promise` (`packages/bitcore-wallet-client/package.json:25-40`), including `import request from 'request-promise'` in `src/util/fetchBitpayKeysAndVerify.ts:6` (unused for a pure self-hosted BLK wallet, but bundlers will try to resolve it).
+- **`@bitpay-labs/crypto-wallet-core` (`11.12.2`)** pulls in multi-chain libraries unrelated to Blackcoin: `ethers`, `web3`, `xrpl`, `@solana/kit`, `@bitpay-labs/bitcore-lib-cash`, `-doge`, `-ltc` (`packages/crypto-wallet-core/package.json:29-48`).
+- **`@bitpay-labs/bitcore-wallet-client` (`11.12.2`)** pulls in `kbpgp`, `sjcl`, `bip38`, `superagent`, and `request-promise` (`packages/bitcore-wallet-client/package.json:25-40`), including `import request from 'request-promise'` in `src/util/fetchBitpayKeysAndVerify.ts:6` (unused for a pure self-hosted BLK wallet, but bundlers will try to resolve it).
 - **Mitigation**: For React Native or Capacitor, alias/stub unused chains and Node-only modules (`fetchBitpayKeysAndVerify`, `ethers`, `xrpl`, `@solana/*`) during bundling, or maintain a thin Blackcoin-trimmed bundle once the MVP is proven.
 
 ---
@@ -197,7 +197,7 @@ export interface IProvider {
 | Decision | Options | Impact |
 | --- | --- | --- |
 | App framework | **Fork `bitpay/bitpay-app`** vs **Fresh React Native** (using `bitpay-app` as reference) vs **Capacitor/Ionic** vs **Flutter/Native** *(skip legacy `bitpay/wallet`)* | Determines BWC reuse vs. stripping BitPay/Braze bloat vs. crypto reimplementation effort. |
-| Package hosting | Public npm scope (`@blackcoin/*` / `@coinblack/*`, rewritten at CI/publish time) vs. Verdaccio (`npm.blackcoin.dev`) vs. Git/tarball deps | How mobile builds consume our BLK-enabled `11.12.1` packages (`bitcore-lib-blk`, `crypto-wallet-core`, `bitcore-wallet-client`). |
+| Package hosting | Public npm scope (`@blackcoin/*` / `@coinblack/*`, rewritten at CI/publish time) vs. Verdaccio (`npm.blackcoin.dev`) vs. Git/tarball deps | How mobile builds consume our BLK-enabled `11.12.2` packages (`bitcore-lib-blk`, `crypto-wallet-core`, `bitcore-wallet-client`). |
 
 ---
 
@@ -207,7 +207,7 @@ export interface IProvider {
 
 ### Legacy Blackcoin Iris (`janko33bd/colored-coins-copay-wallet#iris`)
 - **What it was**: `copay@2.7.0-colored.2` (2016-era AngularJS `1.4.6`, Bower, Grunt, Cordova `5.4.1`, PhantomJS) using `bitcore-wallet-client@2.11.0` → `janko33bd/bitcore-lib#blackcore-lib` → `BWS ~1.9.0`, plus `src/js/coloredcoins/` talking to the external **Colu / Colored Coins API** (`coloredcoins.org`).
-- **Compatibility**: **Not usable as-is** (~9 major versions behind `BWS 11.12.1`, predates SegWit/Bech32/Taproot, cannot ship Cordova `5.4.1` to modern app stores, and still requires a Colored Coins API/indexer).
+- **Compatibility**: **Not usable as-is** (~9 major versions behind `BWS 11.12.2`, predates SegWit/Bech32/Taproot, cannot ship Cordova `5.4.1` to modern app stores, and still requires a Colored Coins API/indexer).
 - **Still useful for**: protocol/UX reference (`src/js/coloredcoins/overrides/` for preventing accidental colored-UTXO burns) and checking any legacy mainnet `OP_RETURN` assets if compatibility is ever wanted.
 
 ### Modern Successors vs. Blackcoin Fit

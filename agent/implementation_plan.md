@@ -4,7 +4,7 @@
 
 ## Goals & Constraints
 
-- **Target repos**: `blackcore` (upstream BitPay Bitcore `11.12.1`) + `blackcoin-more-284` (`src/blackmored` already built locally).
+- **Target repos**: `blackcore` (upstream BitPay Bitcore `11.12.2`) + `blackcoin-more-284` (`src/blackmored` already built locally).
 - **Networks in scope (rollout order)**: **`regtest` → `testnet` → `mainnet` (`livenet`)** only. Do **not** add `testnet3`, `testnet4`, `testnet5`, or `signet`.
 - **Keep upstream merges painless**:
   - Add only **one** new `-blk` workspace package: `packages/bitcore-lib-blk` (no `bitcore-p2p-blk`).
@@ -34,7 +34,7 @@ Copy from **`packages/bitcore-lib`** (not `bitcore-lib-ltc`, so Schnorr, Taproot
 ### Package Metadata
 - `package.json`:
   - `"name": "@bitpay-labs/bitcore-lib-blk"`
-  - `"version": "11.12.1"` (matches monorepo so workspaces link locally via semver ranges)
+  - `"version": "11.12.2"` (matches monorepo so workspaces link locally via semver ranges)
   - Add dependency `"scryptsy": "2.1.0"` (already present in root `package-lock.json` via `bitcore-lib-ltc`; after adding the workspace/dependency, update the lockfile in Docker with `npm install --include=optional` or `npm install --package-lock-only --include=optional`, then install/verify with `npm ci --include=optional` per `SETUP.md`).
 - Root `package.json`: add `"packages/bitcore-lib-blk"` to `workspaces` (1-line edit).
 - Optional `docker-compose.test.local.yml`: add `node_modules_bitcore_lib_blk` volume (1-line edit).

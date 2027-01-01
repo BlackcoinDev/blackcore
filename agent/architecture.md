@@ -6,14 +6,14 @@
 
 - **Repository**: `https://github.com/BlackcoinDev/blackcore.git`
 - **Branch / Commit**: `v11` (upstream Bitpay code at `c46fe994c`; Blackcoin Phases 1–5 and consumer packages implemented & committed on top)
-- **Upstream base**: BitPay Bitcore Monorepo `11.12.1`
+- **Upstream base**: BitPay Bitcore Monorepo `11.12.2`
 - **Blackcoin customizations**: Implemented across `packages/bitcore-lib-blk`, `crypto-wallet-core`, `crypto-rpc`, `bitcore-node` (`src/modules/blackcoin/`, `src/providers/chain-state/blk/`), `bitcore-client`, `bitcore-cli`, `bitcore-wallet-client`, `bitcore-wallet-service`, and `packages/insight` (`BLK` + `tBLK` only, running locally at `http://127.0.0.1:4000/insight/`).
 
 ---
 
 ## Monorepo & Application Stack
 
-Root [`package.json`](../package.json) defines **20 npm workspaces** (`@bitpay-labs/*`, all at version `11.12.1`, including `packages/bitcore-lib-blk`). [`packages/insight`](../packages/insight/package.json) is intentionally excluded from the workspace graph and maintains its own lockfile and toolchain.
+Root [`package.json`](../package.json) defines **20 npm workspaces** (`@bitpay-labs/*`, all at version `11.12.2`, including `packages/bitcore-lib-blk`). [`packages/insight`](../packages/insight/package.json) is intentionally excluded from the workspace graph and maintains its own lockfile and toolchain.
 
 | Layer | Package(s) | Role & Key Tech |
 | --- | --- | --- |
@@ -374,7 +374,7 @@ Insight is isolated outside the root workspace graph with its own lockfile and t
 
 | Package | Needed? | Why / Version |
 | --- | --- | --- |
-| `packages/bitcore-lib-blk` | **Yes (only new `-blk` workspace package)** | Based on `bitcore-lib` (not `bitcore-lib-ltc`) + `scryptsy: "2.1.0"`. Pin `"version": "11.12.1"` to match the monorepo so npm workspaces link `"^11.11.2"` / `"11.12.1"` locally without `file:` references inside the root workspace. |
+| `packages/bitcore-lib-blk` | **Yes (only new `-blk` workspace package)** | Based on `bitcore-lib` (not `bitcore-lib-ltc`) + `scryptsy: "2.1.0"`. Pin `"version": "11.12.2"` to match the monorepo so npm workspaces link `"^11.11.2"` / `"11.12.2"` locally without `file:` references inside the root workspace. |
 | `packages/bitcore-p2p-blk` | **No** | Keep `packages/bitcore-p2p` vanilla and register `headers` + the 7 no-op commands (`wtxidrelay`, `sendaddrv2`, `sendcmpct`, `addrv2`, `sendheaders`, `feefilter`, `sendtxrcncl`) via `this.messages.add(...)` inside `packages/bitcore-node/src/modules/blackcoin/p2p.ts`. |
 | `bitcore-mnemonic-blk` / `bitcore-client-blk` / `bitcore-node-blk` | **No** | BIP39 mnemonics are chain-agnostic; `bitcore-client` uses `crypto-wallet-core`; Blackcoin plugs into `bitcore-node` via `src/modules/blackcoin/` and `src/providers/chain-state/blk/`. |
 
