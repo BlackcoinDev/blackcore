@@ -43,6 +43,7 @@ import { Lock } from './lock';
 import logger from './logger';
 import { MessageBroker } from './messagebroker';
 import {
+  Address,
   Advertisement,
   Copayer,
   INotification,
@@ -116,7 +117,7 @@ interface IAddress {
   chain: string;
   network: string;
   address: string;
-  hasActivity: boolean;
+  hasActivity?: boolean;
   isChange?: boolean;
 }
 
@@ -131,9 +132,9 @@ export interface IWalletService {
   userAgent: string;
   walletId: string;
   copayerId: string;
-  appName: string;
-  appVersion: { agent?: string; major?: number; minor?: number };
-  parsedClientVersion: { agent?: string; major?: number; minor?: number };
+  appName: string | null;
+  appVersion: { agent?: string; major?: number | null; minor?: number | null } | null;
+  parsedClientVersion?: { agent?: string; major?: number | null; minor?: number | null } | null;
   clientVersion: string;
   copayerIsSupportStaff: boolean;
   copayerIsMarketingStaff: boolean;
@@ -157,9 +158,9 @@ export class WalletService implements IWalletService {
   userAgent: string;
   walletId: string;
   copayerId: string;
-  appName: string;
-  appVersion: { agent?: string; major?: number; minor?: number; patch?: number };
-  parsedClientVersion: { agent?: string; major?: number; minor?: number };
+  appName: string | null;
+  appVersion: { agent?: string; major?: number | null; minor?: number | null; patch?: number | null } | null;
+  parsedClientVersion?: { agent?: string; major?: number | null; minor?: number | null } | null;
   clientVersion: string;
   copayerIsSupportStaff: boolean;
   copayerIsMarketingStaff: boolean;
@@ -799,7 +800,7 @@ export class WalletService implements IWalletService {
    * @param {Object} opts
    * @returns {Object} wallet
    */
-  getWallet(opts, cb: (err: Error, wallet?: Wallet) => void) {
+  getWallet(opts, cb: (err: Error | null, wallet?: Wallet) => void) {
     this.storage.fetchWallet(this.walletId, (err, wallet) => {
       if (err) return cb(err);
       if (!wallet) return cb(Errors.WALLET_NOT_FOUND);
@@ -1234,7 +1235,7 @@ export class WalletService implements IWalletService {
     if (!parsed) {
       this.appName = this.appVersion = null;
     } else {
-      this.appName = parsed.app;
+      this.appName = parsed.app!;
       this.appVersion = parsed;
     }
   }
@@ -1250,7 +1251,7 @@ export class WalletService implements IWalletService {
     const version = this._parseClientVersion();
     if (!version) return false;
     if (version.agent != 'bwc') return true;
-    if (version.major < 1 || (version.major == 1 && version.minor < 2)) return false;
+    if (Number(version.major) < 1 || (version.major == 1 && Number(version.minor) < 2)) return false;
     return true;
   }
 
@@ -1381,7 +1382,7 @@ export class WalletService implements IWalletService {
           const keySession = await storage.fetchTssKeyGenSession({ id: wallet.tssKeyId });
           // A sibling wallet on another network (e.g. livenet -> testnet) has an xPubKey serialized for that network,
           // but the keygen session's copayer IDs were derived from the xPubKey serialized for the session's network.
-          const idChain = opts.tssKeygenChain || opts.chain;
+          const idChain = opts.tssKeygenChain || opts.chain!;
           const copayerIds = new Set([
             Copayer.xPubToCopayerId(idChain, opts.xPubKey), // this is probably a duplicate of one of the next two entries, but just in case.
             Copayer.xPubToCopayerId(idChain, Utils.convertXPubKeyForNetwork(opts.xPubKey, idChain, 'livenet')),
@@ -1523,7 +1524,7 @@ export class WalletService implements IWalletService {
       return cb(new ClientError(ex));
     }
 
-    this.getWallet({}, (err, wallet) => {
+    this.getWallet({}, (err, wallet: Wallet) => {
       if (err) return cb(err);
 
       if (!Constants.EVM_CHAINS[wallet.chain.toUpperCase()]) {
@@ -1661,9 +1662,9 @@ export class WalletService implements IWalletService {
     if (ignoreMaxGap) return cb(null, true);
 
     const newest = { noChange: true, reverse: true, limit: Defaults.MAX_MAIN_ADDRESS_GAP };
-    this.storage.fetchAddressesPage(this.walletId, newest, (err, addresses: IAddress[]) => {
+    this.storage.fetchAddressesPage(this.walletId, newest, (err, addresses?: IAddress[]) => {
       if (err) return cb(err);
-      const latestAddresses = addresses.reverse();
+      const latestAddresses = addresses!.reverse();
       if (
         latestAddresses.length < Defaults.MAX_MAIN_ADDRESS_GAP ||
         latestAddresses.some(a => a.hasActivity)
@@ -1758,8 +1759,8 @@ export class WalletService implements IWalletService {
               return cb(null, address);
             }
           );
-        },
-        true
+        }
+        // No sync check here: it reads every address of the wallet. getBalance does it.
       );
     };
 
@@ -1775,7 +1776,7 @@ export class WalletService implements IWalletService {
       });
     };
 
-    this.getWallet({ doNotMigrate: opts.doNotMigrate }, (err, wallet) => {
+    this.getWallet({ doNotMigrate: opts.doNotMigrate }, (err, wallet: Wallet) => {
       if (err) return cb(err);
 
       if (ChainService.isSingleAddress(wallet.chain)) {
@@ -1790,7 +1791,7 @@ export class WalletService implements IWalletService {
         this._runLocked(
           cb,
           cb => {
-            this.getWallet({ doNotMigrate: opts.doNotMigrate }, (err, wallet) => {
+            this.getWallet({ doNotMigrate: opts.doNotMigrate }, (err, wallet: Wallet) => {
               if (err) return cb(err);
               if (!wallet.isComplete()) return cb(Errors.WALLET_NOT_COMPLETE);
               if (wallet.scanStatus == 'error') return cb(Errors.WALLET_NEED_SCAN);
@@ -1821,9 +1822,9 @@ export class WalletService implements IWalletService {
     this.storage.fetchAddressesPage(this.walletId, { noChange, addresses: only, reverse, skip, limit }, (err, addresses) => {
       if (err) return cb(err);
 
-      this.getWallet({}, (err, wallet) => {
+      this.getWallet({}, (err, wallet: Wallet) => {
         if (err) return cb(err);
-        for (const x of addresses) {
+        for (const x of addresses!) {
           ChainService.addressFromStorageTransform(wallet.chain, wallet.network, x);
         }
         return cb(null, addresses);
@@ -1842,10 +1843,10 @@ export class WalletService implements IWalletService {
   verifyMessageSignature(opts, cb) {
     if (!checkRequired(opts, ['message', 'signature'], cb)) return;
 
-    this.getWallet({}, (err, wallet) => {
+    this.getWallet({}, (err, wallet: Wallet) => {
       if (err) return cb(err);
 
-      const copayer = wallet.getCopayer(this.copayerId);
+      const copayer = wallet.getCopayer(this.copayerId)!;
 
       const isValid = !!this._getSigningKey(opts.message, opts.signature, copayer.requestPubKeys);
       return cb(null, isValid);
@@ -1882,7 +1883,7 @@ export class WalletService implements IWalletService {
     opts.chain = chain;
     opts.network = Utils.getNetworkName(chain, network);
     opts.userAgent = WalletService.getServiceVersion();
-    let bc: V8;
+    let bc: V8 | undefined;
     try {
       bc = BlockChainExplorer(opts);
     } catch (ex) {
@@ -1912,7 +1913,7 @@ export class WalletService implements IWalletService {
 
             if (wallet.scanStatus == 'error') return cb(Errors.WALLET_NEED_SCAN);
 
-            bc = this._getBlockchainExplorer(wallet.chain, wallet.network);
+            bc = this._getBlockchainExplorer(wallet.chain, wallet.network)!;
             if (!bc) return cb(new Error('Could not get blockchain explorer instance'));
             return next();
           };
@@ -1960,7 +1961,7 @@ export class WalletService implements IWalletService {
               if (err) return next(err);
               if (utxos.length == 0) return cb(null, []);
 
-              let unusableAddresses = [];
+              let unusableAddresses: string[] = [];
               if (isEscrowPayment) {
                 const unusableUtxos = utxos.filter(utxo => utxo.spent || utxo.address.startsWith('p'));
                 unusableAddresses = unusableUtxos.map(utxo => utxo.address);
@@ -1985,7 +1986,7 @@ export class WalletService implements IWalletService {
 
           const bchRollingBlockCheckpointNumber = 10;
           const bchReorgSafeBlockHeight = blockchainHeight - bchRollingBlockCheckpointNumber - 1;
-          let lockedAddresses = [];
+          let lockedAddresses: string[] = [];
           bc.getTransactions(wallet, bchReorgSafeBlockHeight, (err, txs) => {
             if (err) return next(err);
             const unconfirmedZceTxs = txs.filter(tx => tx.category === 'move' && tx.address.startsWith('p'));
@@ -2104,7 +2105,7 @@ export class WalletService implements IWalletService {
     if (opts.addresses) {
       if (opts.addresses.length > 1) return cb(new ClientError('Addresses option only support 1 address'));
 
-      this.getWallet({}, (err, wallet) => {
+      this.getWallet({}, (err, wallet: Wallet) => {
         if (err) return cb(err);
         console.log('wallet:', wallet.chain, wallet.network);
         const bc = this._getBlockchainExplorer(wallet.chain, wallet.network);
@@ -2114,7 +2115,7 @@ export class WalletService implements IWalletService {
 
         const address = opts.addresses[0];
         const addrObj = Utils.parseAddress(wallet.chain, address, wallet.network);
-        if (!addrObj || !Utils.compareNetworks(addrObj.network.name.toLowerCase(), wallet.network.toLowerCase(), wallet.chain)) {
+        if (!addrObj || !Utils.compareNetworks(addrObj.network?.name?.toLowerCase(), wallet.network.toLowerCase(), wallet.chain)) {
           return cb(null, []);
         }
 
@@ -2140,7 +2141,7 @@ export class WalletService implements IWalletService {
    * @returns {Obejct} coins - Inputs and Outputs of the transaction.
    */
   getCoinsForTx(opts, cb) {
-    this.getWallet({}, (err, wallet) => {
+    this.getWallet({}, (err, wallet: Wallet) => {
       if (!ChainService.isUTXOChain(wallet.chain)) {
         // this prevents old BWC clients to break
         return cb(null, {
@@ -2255,7 +2256,7 @@ export class WalletService implements IWalletService {
   getSendMaxInfo(opts, cb) {
     opts = opts || {};
 
-    this.getWallet({}, (err, wallet) => {
+    this.getWallet({}, (err, wallet: Wallet) => {
       if (err) return cb(err);
 
       const feeArgs = boolToNum(!!opts.feeLevel) + boolToNum(_.isNumber(opts.feePerKb));
@@ -2383,7 +2384,7 @@ export class WalletService implements IWalletService {
       if (cacheValues) return cb(null, cacheValues, true);
 
       try {
-        const feeLevels = Defaults.FEE_LEVELS[opts.chain];
+        const feeLevels = Defaults.FEE_LEVELS[opts.chain!];
 
         /*
         if (opts.chain === 'doge') {
@@ -2437,10 +2438,10 @@ export class WalletService implements IWalletService {
         // At this time, XRP's txType has no effect on fee estimation, so we can ignore it.
         const txType = ['0', '2'].some(x => x == opts.txType) ? Number(opts.txType) : undefined;
         let feeSamples;
-        let nFailed: number;
+        let nFailed: number | undefined;
         let err: Error;
         try {
-          ({ levels: feeSamples, nFailed } = await this._sampleFeeLevels(opts.chain, opts.network, samplePoints(), { txType }));
+          ({ levels: feeSamples, nFailed } = await this._sampleFeeLevels(opts.chain!, opts.network!, samplePoints(), { txType }));
         } catch (e) {
           err = e;
           if (expiredCacheValues) {
@@ -2452,7 +2453,7 @@ export class WalletService implements IWalletService {
         const values = feeLevels.map(level => {
           const result: {
             feePerKb?: number;
-            nbBlocks?: number;
+            nbBlocks?: number | null;
             level: string;
           } = {
             level: level.name
@@ -2473,7 +2474,7 @@ export class WalletService implements IWalletService {
           values[i].feePerKb = Math.min(values[i].feePerKb, values[i - 1].feePerKb);
         }
 
-        if (nFailed > 0) {
+        if (nFailed !== undefined && nFailed > 0) {
           this.logw('Not caching default values. Failed: ' + nFailed);
           return cb(null, values);
         }
@@ -3023,7 +3024,7 @@ export class WalletService implements IWalletService {
       cb,
       cb => {
         let changeAddress, feePerKb, gasPrice, gasLimit, fee, maxGasFee, priorityGasFee;
-        this.getWallet({}, (err, wallet) => {
+        this.getWallet({}, (err, wallet: Wallet) => {
           if (err) return cb(err);
           if (!wallet.isComplete()) return cb(Errors.WALLET_NOT_COMPLETE);
 
@@ -3210,7 +3211,7 @@ export class WalletService implements IWalletService {
                   if (opts.chain != 'xrp') return next();
                   this.getBalance({ chain: opts.chain, wallet }, async (err, bal) => {
                     if (err) return next(err);
-                    ChainService.getReserve(this, wallet, (err, reserve) => {
+                    ChainService.getReserve(this, wallet, (err, reserve: number) => {
                       if (err) return next(err);
                       if (reserve > bal.totalConfirmedAmount - txp.getTotalAmount() - txp.fee) return next(Errors.BALANCE_BELOW_RESERVE);
                       return next();
@@ -3308,7 +3309,7 @@ export class WalletService implements IWalletService {
     if (!checkRequired(opts, ['txProposalId', 'proposalSignature'], cb)) return;
 
     this._runLocked(cb, cb => {
-      this.getWallet({}, (err, wallet) => {
+      this.getWallet({}, (err, wallet: Wallet) => {
         if (err) return cb(err);
 
         if (config.suspendedChains && config.suspendedChains.includes(wallet.chain)) {
@@ -3325,7 +3326,7 @@ export class WalletService implements IWalletService {
           if (txp.isBroadcasted()) return cb(Errors.TX_ALREADY_BROADCASTED);
           if (!txp.isTemporary() && txp.status !== 'pending') return cb(Errors.TX_NOT_PENDING);
 
-          const copayer = wallet.getCopayer(this.copayerId);
+          const copayer = wallet.getCopayer(this.copayerId)!;
 
           let raw;
           try {
@@ -3621,7 +3622,7 @@ export class WalletService implements IWalletService {
     if (!checkRequired(opts, ['txProposalId', 'signatures'], cb)) return;
     opts.maxTxpVersion = opts.maxTxpVersion || 3;
 
-    this.getWallet({}, (err, wallet) => {
+    this.getWallet({}, (err, wallet: Wallet) => {
       if (err) return cb(err);
 
       if (config.suspendedChains && config.suspendedChains.includes(wallet.chain)) {
@@ -3681,7 +3682,7 @@ export class WalletService implements IWalletService {
           }
           
 
-          const copayer = wallet.getCopayer(this.copayerId);
+          const copayer = wallet.getCopayer(this.copayerId)!;
           const xPubKey = wallet.tssKeyId ? wallet.clientDerivedPublicKey : copayer.xPubKey;
 
           try {
@@ -3776,7 +3777,7 @@ export class WalletService implements IWalletService {
     if (!checkRequired(opts, ['txProposalId'], cb)) return;
 
     this._runLocked(cb, cb => {
-      this.getWallet({}, (err, wallet) => {
+      this.getWallet({}, (err, wallet: Wallet) => {
         if (err) return cb(err);
 
         this.storage.fetchTx(this.walletId, opts.txProposalId, async (err, txp) => {
@@ -3864,7 +3865,7 @@ export class WalletService implements IWalletService {
   broadcastTx(opts, cb) {
     if (!checkRequired(opts, ['txProposalId'], cb)) return;
 
-    this.getWallet({}, (err, wallet) => {
+    this.getWallet({}, (err, wallet: Wallet) => {
       if (err) return cb(err);
 
       if (config.suspendedChains && config.suspendedChains.includes(wallet.chain)) {
@@ -3873,7 +3874,7 @@ export class WalletService implements IWalletService {
         return cb(Err);
       }
 
-      this.getTx({ txProposalId: opts.txProposalId }, (err, txp) => {
+      this.getTx({ txProposalId: opts.txProposalId }, (err, txp: TxProposal) => {
         if (err) return cb(err);
 
         if (txp.status == 'broadcasted') return cb(Errors.TX_ALREADY_BROADCASTED);
@@ -3945,7 +3946,7 @@ export class WalletService implements IWalletService {
       {
         txProposalId: opts.txProposalId
       },
-      (err, txp) => {
+      (err, txp: TxProposal) => {
         if (err) return cb(err);
 
         const action = txp.actions.find(a => a.copayerId === this.copayerId);
@@ -4003,7 +4004,7 @@ export class WalletService implements IWalletService {
    * @param cb
    */
   async getPendingTxs(opts, cb) {
-    this._getPendingTxs(opts, (err, txps) => {
+    this._getPendingTxs(opts, (err, txps: ITxProposal[]) => {
       if (err) return cb(err);
       if (opts.numberFormat) {
         const formattedTxps = txps.map(t => TxProposal.formatNumbers(t, opts.numberFormat));
@@ -4116,7 +4117,7 @@ export class WalletService implements IWalletService {
   getNotifications(opts, cb) {
     opts = opts || {};
 
-    this.getWallet({}, (err, wallet) => {
+    this.getWallet({}, (err, wallet: Wallet) => {
       if (err) return cb(err);
 
       async.map(
@@ -4127,7 +4128,7 @@ export class WalletService implements IWalletService {
         (err, res) => {
           if (err) return cb(err);
 
-          const notifications = res
+          const notifications = res!
             .flat()
             .map((n: INotification) => ({ ...n, walletId: this.walletId }))
             .sort((a, b) => a.id?.toString()?.localeCompare(b.id?.toString()));
@@ -4227,7 +4228,7 @@ export class WalletService implements IWalletService {
 
         const isChangeAddress = _.countBy(addrs.filter(a => a.isChange), 'address');
         for (const x of Object.values(moves)) {
-          x.outputs = x.outputs.filter(o => !isChangeAddress[o.address]);
+          x.outputs = x.outputs.filter(o => !isChangeAddress[o.address!]);
         }
         return cb2();
       });
@@ -4263,7 +4264,7 @@ export class WalletService implements IWalletService {
           time: t,
           size: tx.size,
           amount: 0,
-          action: undefined,
+          action: undefined as string | undefined,
           addressTo: undefined,
           outputs: undefined,
           dust: false,
@@ -4361,6 +4362,8 @@ export class WalletService implements IWalletService {
     }
     const bc = this._getBlockchainExplorer(wallet.chain, wallet.network);
 
+    if (!bc) return cb(new Error('Could not get blockchain explorer instance'));
+
     this.logd('Registering wallet');
     bc.register(wallet, err => {
       if (err) {
@@ -4388,10 +4391,18 @@ export class WalletService implements IWalletService {
 
       this.storage.walletCheck({ walletId: wallet.id }).then((localCheck: { sum: number }) => {
         bc.getCheckData(wallet, (err, serverCheck) => {
-          // If there is an error, just ignore it (server does not support walletCheck)
+          // bitcore-node lost the wallet's registration, so it needs a resync. The body is checked too because a server
+          // that does not support walletCheck also returns a 404.
+          if (err?.statusCode === 404 && err.error === 'Wallet not found') {
+            this.logw('Wallet not found at bitcore WalletCheck');
+            return cb(null, false);
+          }
+
+          // The check couldn't be done (e.g. server does not support walletCheck). syncWallet ignores this error;
+          // without it, it would take the missing result for a mismatch and resync the wallet.
           if (err) {
             this.logw('Error at bitcore WalletCheck, ignoring:', err);
-            return cb();
+            return cb(err);
           }
 
           const isOK = serverCheck.sum == localCheck.sum;
@@ -4466,7 +4477,7 @@ export class WalletService implements IWalletService {
             if (skipCheck || doNotCheckV8) return cb();
 
             this.checkWalletSync(bc, wallet, false, (err, isOK) => {
-              // ignore err
+              // couldn't check, so there's no known mismatch to resync for
               if (err) return cb();
 
               if (isOK) return cb();
@@ -4550,7 +4561,7 @@ export class WalletService implements IWalletService {
       confirmations: tx.confirmations,
       foreignCrafted,
       outputs: undefined,
-      feePerKb: undefined,
+      feePerKb: undefined as number | undefined,
       inputs: undefined
     };
 
@@ -5069,14 +5080,14 @@ export class WalletService implements IWalletService {
     opts.limit = !Utils.isNumber(opts.limit) ? 50 : Number(opts.limit);
     if (opts.limit > Defaults.HISTORY_LIMIT) return cb(Errors.HISTORY_LIMIT_EXCEEDED);
 
-    this.getWallet({}, (err, wallet) => {
+    this.getWallet({}, (err, wallet: Wallet) => {
       if (err) return cb(err);
 
       if (wallet.scanStatus == 'error') return cb(Errors.WALLET_NEED_SCAN);
 
       if (wallet.scanStatus == 'running') return cb(Errors.WALLET_BUSY);
 
-      const bc: V8 = this._getBlockchainExplorer(wallet.chain, wallet.network);
+      const bc: V8 | undefined = this._getBlockchainExplorer(wallet.chain, wallet.network);
       if (!bc) return cb(new Error('Could not get blockchain explorer instance'));
 
       const from = opts.skip || 0;
@@ -5093,8 +5104,8 @@ export class WalletService implements IWalletService {
             }
             // TODO optimize this...
             // Fetch all proposals in [t - 7 days, t + 1 day]
-            const minTs = _.minBy(txs.items, 'time').time - 7 * 24 * 3600;
-            const maxTs = _.maxBy(txs.items, 'time').time + 1 * 24 * 3600;
+            const minTs = _.minBy(txs.items, 'time')!.time - 7 * 24 * 3600;
+            const maxTs = _.maxBy(txs.items, 'time')!.time + 1 * 24 * 3600;
 
             async.parallel(
               [
@@ -5123,8 +5134,8 @@ export class WalletService implements IWalletService {
               (err, res) => {
                 return next(err, {
                   txs,
-                  txps: res[0],
-                  notes: res[1]
+                  txps: res![0],
+                  notes: res![1]
                 });
               }
             );
@@ -5174,7 +5185,7 @@ export class WalletService implements IWalletService {
     opts = opts || {};
     opts.startingStep = opts.startingStep || 1000;
 
-    this.getWallet({}, (err, wallet) => {
+    this.getWallet({}, (err, wallet: Wallet) => {
       if (err) return cb(err);
       if (!wallet.isComplete()) return cb(Errors.WALLET_NOT_COMPLETE);
 
@@ -5203,7 +5214,7 @@ export class WalletService implements IWalletService {
             opts.bc = bc;
 
             const scanComplete = error => {
-              this.storage.fetchWallet(wallet.id, (err, wallet) => {
+              this.storage.fetchWallet(wallet.id, (err, wallet: Wallet) => {
                 if (err) return cb(err);
                 wallet.scanStatus = error ? 'error' : 'success';
                 this.storage.storeWallet(wallet, err => {
@@ -5242,7 +5253,7 @@ export class WalletService implements IWalletService {
   _runScan(wallet: Wallet, step, opts, cb) {
     const scanBranch = (wallet: Wallet, derivator, cb) => {
       let inactiveCounter = 0;
-      const allAddresses = [];
+      const allAddresses: Address[] = [];
 
       let gap: number = Defaults.SCAN_ADDRESS_GAP;
 
@@ -5275,7 +5286,7 @@ export class WalletService implements IWalletService {
       );
     };
 
-    const derivators = [];
+    const derivators: { id: string; derive: () => Address; index: () => number; rewind: (n) => void; getSkippedAddress?: () => Address | undefined }[] = [];
     for (const isChange of [false, true]) {
       derivators.push({
         id: wallet.addressManager.getBaseAddressPath(isChange),
@@ -5301,7 +5312,7 @@ export class WalletService implements IWalletService {
     async.eachSeries(
       derivators,
       (derivator, next) => {
-        let addresses = [];
+        let addresses: Address[] = [];
         scanBranch(wallet, derivator, (err, scannedAddresses) => {
           if (err) return next(err);
           addresses = addresses.concat(scannedAddresses);
@@ -5310,7 +5321,7 @@ export class WalletService implements IWalletService {
             this.logd('Deriving addresses for scan steps gaps DERIVATOR:' + derivator.id);
 
             let addr;
-            while ((addr = derivator.getSkippedAddress())) {
+            while ((addr = derivator.getSkippedAddress?.())) {
               addresses.push(addr);
             }
             // this.logi(i + ' addresses were added.');
@@ -5343,7 +5354,7 @@ export class WalletService implements IWalletService {
       });
     };
 
-    this.getWallet({}, (err, wallet) => {
+    this.getWallet({}, (err, wallet: Wallet) => {
       if (err) return cb(err);
       if (!wallet.isComplete()) return cb(Errors.WALLET_NOT_COMPLETE);
 
@@ -5683,20 +5694,20 @@ export class WalletService implements IWalletService {
             chain === 'sol' &&
             v?.agent === 'bwc' &&
             (
-              v?.major < 10 ||
-              (v?.major == 10 && v?.minor < 10) ||
-              (v?.major == 10 && v?.minor == 10 && v?.patch < 12)
+              Number(v?.major) < 10 ||
+              (v?.major == 10 && Number(v?.minor) < 10) ||
+              (v?.major == 10 && v?.minor == 10 && Number(v?.patch) < 12)
             )
           );
           break;
         case UPGRADES.BCH_bwc_$lt_8_3_multisig:
           result = (
-            opts.n > 1 &&
+            opts.n != null && opts.n > 1 &&
             chain === 'bch' &&
             v?.agent === 'bwc' &&
             (
-              v?.major < 8 ||
-              (v.major == 8 && v?.minor < 3)
+              Number(v?.major) < 8 ||
+              (v.major == 8 && Number(v?.minor) < 3)
             )
           )
             ? 'BWC clients < 8.3 are no longer supported for multisig BCH wallets.'
@@ -5704,18 +5715,18 @@ export class WalletService implements IWalletService {
           break;
         case UPGRADES.bwc_$lt_8_4_multisig_purpose48:
           result = (
-            opts.n > 1 &&
-            opts.usePurpose48 &&
+            opts.n != null && opts.n > 1 &&
+            !!opts.usePurpose48 &&
             v?.agent === 'bwc' &&
-            (v?.major < 8 || (v.major == 8 && v?.minor < 4))
+            (Number(v?.major) < 8 || (v.major == 8 && Number(v?.minor) < 4))
           );
           break;
         case UPGRADES.bwc_$lt_8_17_multisig_p2wsh:
           result = (
-            opts.n > 1 &&
+            opts.n != null && opts.n > 1 &&
             opts.addressType?.toLowerCase() === 'p2wsh' &&
             v?.agent === 'bwc' &&
-            (v?.major < 8 || (v.major == 8 && v?.minor < 17))
+            (Number(v?.major) < 8 || (v.major == 8 && Number(v?.minor) < 17))
           );
           break;
         case UPGRADES.version_$gt_maxTxpVersion:
@@ -5727,7 +5738,7 @@ export class WalletService implements IWalletService {
         case UPGRADES.bwc_$lt_1_2:
           result = (
             v?.agent === 'bwc' &&
-            (v?.major == 0 || (v?.major == 1 && v?.minor < 2))
+            (v?.major == 0 || (v?.major == 1 && Number(v?.minor) < 2))
           )
             ? 'BWC clients < 1.2 are no longer supported.'
             : false;
@@ -5790,7 +5801,7 @@ export class WalletService implements IWalletService {
         'X-Api-Key': config.moralis.apiKey,
       };
 
-      const qs = [];
+      const qs: string[] = [];
       if (req.body.chain) {
         const chain = req.body.chain;
         const formattedChain = typeof chain === 'number' && Number.isInteger(chain)
@@ -5903,7 +5914,7 @@ export class WalletService implements IWalletService {
         'X-Api-Key': config.moralis.apiKey,
       };
 
-      const qs = [];
+      const qs: string[] = [];
       if (req.body.chain) qs.push('chain=' + req.body.chain);
       if (req.body.toBlock) qs.push('to_block=' + req.body.toBlock);
       if (req.body.tokenAddresses) qs.push('token_addresses=' + req.body.tokenAddresses);
