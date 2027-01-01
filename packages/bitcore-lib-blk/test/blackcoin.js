@@ -345,6 +345,58 @@ describe('Blackcoin (bitcore-lib-blk)', function() {
       tx.addOutput(new Transaction.Output({ satoshis: 18199, script: p2pkh }));
       expect(tx._hasDustOutputs({})).to.be.instanceof(Error);
     });
+
+    it('accounts for v1 nTime in _estimateSize()', function() {
+      const tx = new Transaction();
+      tx.uncheckedAddInput(new Transaction.Input({
+        prevTxId: '11'.repeat(32),
+        outputIndex: 0,
+        script: Script.empty()
+      }));
+      tx.addOutput(new Transaction.Output({
+        satoshis: 100000,
+        script: Script.buildPublicKeyHashOut(Address.fromPublicKeyHash(Buffer.alloc(20, 0x12), Networks.livenet))
+      }));
+      tx.version = 2;
+      const v2Size = tx._estimateSize();
+      tx.version = 1;
+      tx.nTime = 1400000000;
+      const v1Size = tx._estimateSize();
+      expect(v1Size).to.equal(v2Size + 4);
+    });
+
+    it('matching CheckTransaction: rejects empty normal outputs and checks stripped size', function() {
+      const makeTx = () => {
+        const tx = new Transaction();
+        tx.uncheckedAddInput(new Transaction.Input({
+          prevTxId: '22'.repeat(32),
+          outputIndex: 0,
+          script: Script.empty()
+        }));
+        tx.addOutput(new Transaction.Output({
+          satoshis: 100000,
+          script: Script.buildPublicKeyHashOut(Address.fromPublicKeyHash(Buffer.alloc(20, 0x23), Networks.livenet))
+        }));
+        return tx;
+      };
+
+      const emptyOut = makeTx();
+      emptyOut.addOutput(new Transaction.Output({ satoshis: 0, script: Script.empty() }));
+      expect(emptyOut.verify()).to.equal('transaction txout 1 is empty');
+
+      const coinstake = makeTx();
+      coinstake.outputs.unshift(new Transaction.Output({ satoshis: 0, script: Script.empty() }));
+      expect(coinstake.isCoinstake()).to.equal(true);
+      expect(coinstake.verify()).to.equal(true);
+
+      const witnessSized = makeTx();
+      witnessSized.toBuffer = (noWitness) => ({ length: noWitness ? 1000000 : 2500000 });
+      expect(witnessSized.verify()).to.equal(true);
+
+      const oversized = makeTx();
+      oversized.toBuffer = (noWitness) => ({ length: noWitness ? 1000001 : 2500001 });
+      expect(oversized.verify()).to.equal('transaction over the maximum block size');
+    });
   });
 
   describe('Message & URI', function() {
@@ -471,6 +523,56 @@ describe('Blackcoin (bitcore-lib-blk)', function() {
       expect(() => mb.filterdTxsHash()).to.throw(bitcore.errors.MerkleBlock.InvalidMerkleTree);
       const internalTxid = Buffer.from(multi.txids[0], 'hex').reverse().toString('hex');
       expect(mb.hasTransaction(internalTxid)).to.equal(false);
+
+      // Single-transaction block (one hash) must still report a filtered match.
+      const internalLeaf = Buffer.alloc(32, 0x55).toString('hex');
+      const singleHeader = new BlockHeader({
+        version: 1,
+        prevHash: Buffer.alloc(32),
+        merkleRoot: Buffer.from(internalLeaf, 'hex'),
+        time: 1700000000,
+        bits: 0x1f00ffff,
+        nonce: 0
+      });
+      const single = new bitcore.MerkleBlock({
+        header: singleHeader,
+        numTransactions: 1,
+        hashes: [internalLeaf],
+        flags: [1]
+      });
+      expect(single.validMerkleTree()).to.equal(true);
+      expect(single.filterdTxsHash()).to.deep.equal([internalLeaf]);
+      expect(single.hasTransaction(internalLeaf)).to.equal(true);
+      expect(single.hasTransaction(Buffer.alloc(32, 0x66).toString('hex'))).to.equal(false);
+
+      // Root mismatch must fail hasTransaction() as well as validMerkleTree().
+      const badRoot = new bitcore.MerkleBlock({
+        header: singleHeader,
+        numTransactions: 1,
+        hashes: [Buffer.alloc(32, 0x56).toString('hex')],
+        flags: [1]
+      });
+      expect(badRoot.validMerkleTree()).to.equal(false);
+      expect(badRoot.hasTransaction(Buffer.alloc(32, 0x56).toString('hex'))).to.equal(false);
+
+      // Empty tree / exhausted flags are invalid rather than reading past flags.
+      const emptyTree = new bitcore.MerkleBlock({
+        header: singleHeader,
+        numTransactions: 0,
+        hashes: [],
+        flags: [0]
+      });
+      expect(emptyTree.validMerkleTree()).to.equal(false);
+      expect(() => emptyTree.filterdTxsHash()).to.throw(bitcore.errors.MerkleBlock.InvalidMerkleTree);
+      expect(emptyTree.hasTransaction(internalLeaf)).to.equal(false);
+
+      const exhausted = new bitcore.MerkleBlock({
+        header: singleHeader,
+        numTransactions: 32,
+        hashes: [internalLeaf],
+        flags: [0xff]
+      });
+      expect(exhausted.validMerkleTree()).to.equal(false);
     });
 
     it('round-trips Taproot Address.toBuffer() and Address.fromBuffer() across all networks', function() {

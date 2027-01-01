@@ -423,7 +423,8 @@ export class Utils {
         t.change(txp.changeAddress.address);
       }
 
-      if (txp.enableRBF) t.enableRBF();
+      // Blackcoin disables BIP125 RBF; never signal replaceability.
+      if (txp.enableRBF && chain !== 'blk') t.enableRBF();
 
       // Shuffle outputs for improved privacy
       if (t.outputs.length > 1) {

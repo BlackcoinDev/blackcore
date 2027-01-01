@@ -8,9 +8,9 @@ const Signature = require('../crypto/signature');
 const BufferReader = require('../encoding/bufferreader');
 const BufferWriter = require('../encoding/bufferwriter');
 const errors = require('../errors');
+const Opcode = require('../opcode');
 const PrivateKey = require('../privatekey');
 const Script = require('../script');
-const Opcode = require('../opcode');
 const BufferUtil = require('../util/buffer');
 const JSUtil = require('../util/js');
 const $ = require('../util/preconditions');
@@ -1136,6 +1136,11 @@ Transaction.prototype._hasWitnessInputs = function() {
 Transaction.prototype._estimateSize = function() {
   let result = 4; // version
 
+  // eslint-disable-next-line no-bitwise
+  if ((this.version | 0) < 2) {
+    result += 4; // nTime
+  }
+
   if (this._hasWitnessInputs()) {
     result += 0.5; // SegWit marker + flag (2 WU)
   }
@@ -1503,13 +1508,22 @@ Transaction.prototype.verify = function() {
     return 'transaction txouts empty';
   }
 
-  // Check for negative or overflow output values
+  const isCoinbase = this.isCoinbase();
+  const isCoinstake = this.isCoinstake();
+
+  // Check for negative, empty, or overflow output values
   let valueoutbn = new BN(0);
   for (let i = 0; i < this.outputs.length; i++) {
     const txout = this.outputs[i];
 
     if (txout.invalidSatoshis()) {
       return 'transaction txout ' + i + ' satoshis is invalid';
+    }
+    const scriptLen = txout._scriptBuffer
+      ? txout._scriptBuffer.length
+      : (txout.script ? txout.script.toBuffer().length : 0);
+    if (scriptLen === 0 && txout.satoshis === 0 && !isCoinbase && !isCoinstake) {
+      return 'transaction txout ' + i + ' is empty';
     }
     if (txout._satoshisBN.gt(new BN(Transaction.MAX_MONEY, 10))) {
       return 'transaction txout ' + i + ' greater than MAX_MONEY';
@@ -1520,8 +1534,9 @@ Transaction.prototype.verify = function() {
     }
   }
 
-  // Size limits
-  if (this.toBuffer().length > MAX_BLOCK_SIZE) {
+  // CheckTransaction uses the stripped (non-witness) serialization multiplied
+  // by WITNESS_SCALE_FACTOR against MAX_BLOCK_WEIGHT (4,000,000).
+  if (this.toBuffer(true).length > MAX_BLOCK_SIZE) {
     return 'transaction over the maximum block size';
   }
 
@@ -1537,7 +1552,6 @@ Transaction.prototype.verify = function() {
     txinmap[inputid] = true;
   }
 
-  const isCoinbase = this.isCoinbase();
   if (isCoinbase) {
     const buf = this.inputs[0]._scriptBuffer;
     if (buf.length < 2 || buf.length > 100) {
@@ -1564,12 +1578,14 @@ Transaction.prototype.isCoinbase = function() {
  * Analogous to blackcoin-more IsCoinStake() in src/primitives/transaction.h
  */
 Transaction.prototype.isCoinstake = function() {
+  const firstOutput = this.outputs[0];
   return (
     this.inputs.length > 0 &&
     !this.inputs[0].isNull() &&
     this.outputs.length >= 2 &&
-    this.outputs[0].satoshis === 0 &&
-    this.outputs[0].script.chunks.length === 0
+    firstOutput.satoshis === 0 &&
+    firstOutput.script != null &&
+    firstOutput.script.chunks.length === 0
   );
 };
 

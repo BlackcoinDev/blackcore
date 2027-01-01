@@ -88,6 +88,7 @@ describe('BLK (Blackcoin) BWC support', function() {
       network: 'regtest',
       addressType: 'P2WPKH',
       requiredSignatures: 1,
+      enableRBF: true,
       outputs: [{ toAddress: addr, amount: 100000 }],
       outputOrder: [0, 1],
       changeAddress: { address: addr, path: 'm/1/0' },
@@ -102,6 +103,7 @@ describe('BLK (Blackcoin) BWC support', function() {
       fee: 14100
     });
     expect(tx.version).to.equal(2);
+    expect(tx.inputs.every((input: any) => input.sequenceNumber === 0xffffffff)).to.equal(true);
   });
 
   it('serializes BLK regtest extended keys with livenet xpub/xprv bytes', function() {

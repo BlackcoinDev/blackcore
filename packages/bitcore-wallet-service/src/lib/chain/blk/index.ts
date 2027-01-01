@@ -1,8 +1,8 @@
 import { BitcoreLibBlk } from '@bitpay-labs/crypto-wallet-core';
 import { singleton } from 'preconditions';
 import { IChain } from '../../../types/chain';
-import { Common } from '../../common';
 import { BtcChain } from '../../chain/btc';
+import { Common } from '../../common';
 import { Errors } from '../../errors/errordefinitions';
 
 const $ = singleton();
@@ -134,14 +134,18 @@ export class BlkChain extends BtcChain implements IChain {
   getBitcoreTx(txp, opts = { signed: true }) {
     // Blackcoin always creates/signs new transactions as v2 (no nTime);
     // BtcChain.getBitcoreTx() uses version 1 when txp.version <= 3.
+    // Blackcoin also disables BIP125 RBF, so never opt inputs into replacement.
     const originalVersion = txp.version;
+    const originalEnableRBF = txp.enableRBF;
     if (!(txp.version >= 4)) {
       txp.version = 4;
     }
+    txp.enableRBF = false;
     try {
       return super.getBitcoreTx(txp, opts);
     } finally {
       txp.version = originalVersion;
+      txp.enableRBF = originalEnableRBF;
     }
   }
 }

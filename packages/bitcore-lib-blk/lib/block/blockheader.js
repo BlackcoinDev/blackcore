@@ -4,6 +4,7 @@ const BN = require('../crypto/bn');
 const Hash = require('../crypto/hash');
 const BufferReader = require('../encoding/bufferreader');
 const BufferWriter = require('../encoding/bufferwriter');
+const Networks = require('../networks');
 const BufferUtil = require('../util/buffer');
 const $ = require('../util/preconditions');
 
@@ -297,11 +298,23 @@ Object.defineProperty(BlockHeader.prototype, 'id', idProperty);
 Object.defineProperty(BlockHeader.prototype, 'hash', idProperty);
 
 /**
+ * Matches blackcoin-more FutureDrift() (src/validation.cpp): +15s after
+ * Protocol V2, +10m before it, and +24h on regtest.
+ * @param {string|Network=} network - Optional network; regtest gets the loose rule
  * @returns {Boolean} - If timestamp is not too far in the future
  */
-BlockHeader.prototype.validTimestamp = function validTimestamp() {
+BlockHeader.prototype.validTimestamp = function validTimestamp(network) {
   const currentTime = Math.round(new Date().getTime() / 1000);
-  if (this.time > currentTime + BlockHeader.Constants.MAX_TIME_OFFSET) {
+  let maxTimeOffset = BlockHeader.Constants.MAX_TIME_OFFSET;
+  // Consensus::Params::IsProtocolV2(nTime)
+  if (currentTime <= BlockHeader.Constants.PROTOCOL_V2_TIME ||
+      currentTime === BlockHeader.Constants.PROTOCOL_V2_TIME_EXCEPTION) {
+    maxTimeOffset = BlockHeader.Constants.MAX_LEGACY_TIME_OFFSET;
+  }
+  if (Networks.get(network)?.name === 'regtest') {
+    maxTimeOffset = BlockHeader.Constants.MAX_REGTEST_TIME_OFFSET;
+  }
+  if (this.time > currentTime + maxTimeOffset) {
     return false;
   }
   return true;
@@ -329,7 +342,11 @@ BlockHeader.prototype.inspect = function inspect() {
 
 BlockHeader.Constants = {
   START_OF_HEADER: 8, // Start buffer position in raw block data
-  MAX_TIME_OFFSET: 2 * 60 * 60, // The max a timestamp can be in the future
+  MAX_TIME_OFFSET: 15, // Protocol V2+ FutureDrift (seconds)
+  MAX_LEGACY_TIME_OFFSET: 10 * 60, // Pre-Protocol V2 FutureDrift (seconds)
+  MAX_REGTEST_TIME_OFFSET: 24 * 60 * 60, // Regtest FutureDrift (seconds)
+  PROTOCOL_V2_TIME: 1407053625,
+  PROTOCOL_V2_TIME_EXCEPTION: 1407053678,
   LARGEST_HASH: new BN('10000000000000000000000000000000000000000000000000000000000000000', 'hex')
 };
 

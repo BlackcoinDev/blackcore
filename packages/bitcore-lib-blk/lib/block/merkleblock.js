@@ -130,6 +130,10 @@ MerkleBlock.prototype.validMerkleTree = function validMerkleTree() {
   $.checkState(Array.isArray(this.flags), 'MerkleBlock flags is not an array');
   $.checkState(Array.isArray(this.hashes), 'MerkleBlock hashes is not an array');
 
+  if (!Number.isInteger(this.numTransactions) || this.numTransactions <= 0) {
+    return false;
+  }
+
   // Can't have more hashes than numTransactions
   if (this.hashes.length > this.numTransactions) {
     return false;
@@ -157,20 +161,9 @@ MerkleBlock.prototype.filterdTxsHash = function filterdTxsHash() {
   $.checkState(Array.isArray(this.flags), 'MerkleBlock flags is not an array');
   $.checkState(Array.isArray(this.hashes), 'MerkleBlock hashes is not an array');
 
-  // Can't have more hashes than numTransactions
-  if (this.hashes.length > this.numTransactions) {
+  if (!this.validMerkleTree()) {
     throw new errors.MerkleBlock.InvalidMerkleTree();
   }
-
-  // Can't have more flag bits than num hashes
-  if (this.flags.length * 8 < this.hashes.length) {
-    throw new errors.MerkleBlock.InvalidMerkleTree();
-  }
-
-  // If there is only one hash the filter do not match any txs in the block
-  if (this.hashes.length === 1) {
-    return [];
-  };
 
   const height = this._calcTreeHeight();
   const opts = { hashesUsed: 0, flagBitsUsed: 0, invalid: false };
@@ -205,7 +198,7 @@ MerkleBlock.prototype._traverseMerkleTree = function traverseMerkleTree(depth, p
   opts.hashesUsed = opts.hashesUsed || 0;
   checkForTxs = checkForTxs || false;
 
-  if (opts.flagBitsUsed > this.flags.length * 8) {
+  if (opts.flagBitsUsed >= this.flags.length * 8) {
     opts.invalid = true;
     return null;
   }
@@ -219,6 +212,9 @@ MerkleBlock.prototype._traverseMerkleTree = function traverseMerkleTree(depth, p
     const hash = this.hashes[opts.hashesUsed++];
     if (depth === 0 && isParentOfMatch) {
       opts.txs.push(hash);
+    }
+    if (checkForTxs) {
+      return opts.txs;
     }
     return Buffer.from(hash, 'hex');
   } else {
@@ -272,6 +268,10 @@ MerkleBlock.prototype.hasTransaction = function hasTransaction(tx) {
   $.checkArgument(tx != null, 'tx cannot be undefined');
   $.checkArgument(tx instanceof Transaction || typeof tx === 'string',
     'Invalid tx given, tx must be a "string" or "Transaction"');
+
+  if (!Array.isArray(this.flags) || !Array.isArray(this.hashes) || !this.validMerkleTree()) {
+    return false;
+  }
 
   let hash = tx;
   if (tx instanceof Transaction) {

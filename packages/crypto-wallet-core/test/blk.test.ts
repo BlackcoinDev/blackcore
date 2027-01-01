@@ -263,6 +263,24 @@ describe('BLK (Blackcoin) crypto-wallet-core', () => {
       const feeOut = txFee.outputs.reduce((s, o) => s + o.satoshis, 0);
       expect(utxos[0].satoshis - feeOut).to.equal(25000);
     });
+
+    it('ignores replaceByFee because Blackcoin disables RBF', () => {
+      const priv = new BitcoreLibBlk.PrivateKey('regtest');
+      const addr = priv.toAddress('regtest').toString();
+      const dest = new BitcoreLibBlk.PrivateKey('regtest').toAddress('regtest').toString();
+      const script = BitcoreLibBlk.Script.fromAddress(addr).toHex();
+      const raw = Transactions.create({
+        chain: 'BLK',
+        recipients: [{ address: dest, amount: 100000 }],
+        utxos: [{ txId: '77'.repeat(32), outputIndex: 0, satoshis: 500000, script, address: addr }],
+        change: addr,
+        replaceByFee: true
+      });
+      const tx = new BitcoreLibBlk.Transaction(raw);
+      for (const input of tx.inputs) {
+        expect(input.sequenceNumber).to.equal(0xffffffff);
+      }
+    });
   });
 
   describe('Message signing', () => {

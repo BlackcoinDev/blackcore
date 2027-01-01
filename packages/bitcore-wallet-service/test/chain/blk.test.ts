@@ -168,6 +168,42 @@ describe('Chain BLK', function() {
     expect(tx.outputs).to.have.lengthOf(2);
   });
 
+  it('does not signal RBF for BLK transactions even when txp.enableRBF is set', function() {
+    const pk = new BitcoreLibBlk.PrivateKey('regtest');
+    const addr = pk.toAddress('regtest', BitcoreLibBlk.Address.PayToWitnessPublicKeyHash).toString();
+    const script = BitcoreLibBlk.Script.buildWitnessV0Out(pk.publicKey).toHex();
+    const txp = TxProposal.fromObj({
+      version: 4,
+      walletId: 'blk-wallet',
+      coin: 'blk',
+      chain: 'blk',
+      network: 'regtest',
+      addressType: 'P2WPKH',
+      requiredSignatures: 1,
+      requiredRejections: 1,
+      walletM: 1,
+      walletN: 1,
+      enableRBF: true,
+      outputs: [{ toAddress: addr, amount: 100000 }],
+      outputOrder: [0, 1],
+      changeAddress: { address: addr, path: 'm/1/0', type: 'P2WPKH', network: 'regtest' },
+      inputs: [{
+        txid: 'bb'.repeat(32),
+        vout: 0,
+        address: addr,
+        scriptPubKey: script,
+        satoshis: 500000,
+        path: 'm/0/0'
+      }],
+      fee: 14100,
+      status: 'temporary'
+    }) as TxProposal;
+
+    const tx = ChainService.getBitcoreTx(txp);
+    expect(tx.inputs.every((input: any) => input.sequenceNumber === 0xffffffff)).to.equal(true);
+    expect(txp.enableRBF).to.equal(true);
+  });
+
   it('registers BitcoreLibBlk in Address.Bitcore and configures default V8 explorer entries', function() {
     expect(Address.Bitcore.blk).to.equal(BitcoreLibBlk);
     expect(config.blockchainExplorerOpts.blk.livenet).to.exist;

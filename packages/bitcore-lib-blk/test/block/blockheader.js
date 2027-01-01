@@ -1,10 +1,12 @@
 'use strict';
 
 const chai = require('chai');
+
 const expect = chai.expect;
 const should = chai.should();
 
 const bitcore = require('../..');
+
 const BlockHeader = bitcore.BlockHeader;
 const Hash = bitcore.crypto.Hash;
 const BufferReader = bitcore.encoding.BufferReader;
@@ -172,5 +174,18 @@ describe('BlockHeader (Blackcoin)', function() {
     bh2.flags.should.equal(1);
     should.exist(bh.inspect());
     bh.inspect().should.equal('<BlockHeader ' + MAINNET_GENESIS.hash + '>');
+  });
+
+  it('enforces Blackcoin FutureDrift (+15s mainnet/testnet, +24h regtest)', function() {
+    const now = Math.round(Date.now() / 1000);
+    const mk = time => new BlockHeader({ ...MAINNET_GENESIS, time, hash: undefined });
+
+    expect(BlockHeader.Constants.MAX_TIME_OFFSET).to.equal(15);
+    expect(mk(now + 10).validTimestamp()).to.equal(true);
+    expect(mk(now + 120).validTimestamp()).to.equal(false);
+    expect(mk(now + 120).validTimestamp('livenet')).to.equal(false);
+    expect(mk(now + 120).validTimestamp('testnet')).to.equal(false);
+    expect(mk(now + 120).validTimestamp('regtest')).to.equal(true);
+    expect(mk(now + 24 * 60 * 60 + 120).validTimestamp('regtest')).to.equal(false);
   });
 });

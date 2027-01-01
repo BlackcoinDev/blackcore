@@ -13,7 +13,6 @@ export class BLKTxProvider extends BTCTxProvider {
     change?: string,
     fee?: number,
     feeRate?: number,
-    replaceByFee?: boolean,
     lockUntilDate?: number,
     lockUntilBlock?: number
   ) {
@@ -30,9 +29,8 @@ export class BLKTxProvider extends BTCTxProvider {
     for (const recipient of recipients) {
       tx.to(recipient.address, Number(recipient.amount));
     }
-    if (replaceByFee && typeof tx.enableRBF === 'function') {
-      tx.enableRBF();
-    }
+    // Blackcoin disables BIP125 replace-by-fee (blackcoin-more);
+    // replaceByFee is accepted for API compatibility but never signaled.
     if (lockUntilBlock > 0) {
       tx.lockUntilBlockHeight(lockUntilBlock);
     } else if (lockUntilDate > 0) {
@@ -97,11 +95,11 @@ export class BLKTxProvider extends BTCTxProvider {
       feeRate,
       fee,
       isSweep,
-      replaceByFee,
       lockUntilDate,
       lockUntilBlock
     } = params;
 
+    // Blackcoin disables RBF; params.replaceByFee is intentionally ignored.
     const explicitFee = fee != null ? Number(fee) : undefined;
     const effectiveFeeRate =
       explicitFee == null
@@ -122,7 +120,6 @@ export class BLKTxProvider extends BTCTxProvider {
       change,
       explicitFee,
       effectiveFeeRate,
-      replaceByFee,
       lockUntilDate,
       lockUntilBlock
     );
