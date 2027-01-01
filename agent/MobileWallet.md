@@ -177,7 +177,7 @@ export interface IProvider {
 ## 7. Phased Rollout Plan
 
 1. **Phase M0 — Backend Readiness**
-   - Deploy `blackcore-node-mainnet` (synced past PoS v3 / tip) + `blackcore-bws-mainnet` behind Nginx/NPM or HAProxy with TLS and rate limiting.
+   - Deploy `blackcore-node-mainnet` (synced past Protocol V3 — `nProtocolV3Time = 1444028400` / `2015-10-05T07:00:00Z` — through tip) + `blackcore-bws-mainnet` behind Nginx/NPM or HAProxy with TLS and rate limiting.
    - Add cached `BLK` fiat-rate provider (`CoinPaprika`) in BWS (or behind the reverse proxy).
    - Verify health endpoints, `x-identity`/`x-signature` auth, and `tBLK` test stack for QA.
 2. **Phase M1 — Wallet Core PoC *(headless / minimal UI)***

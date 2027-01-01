@@ -242,7 +242,7 @@ Design matches `BCH`/`DOGE`/`LTC`: keep `src/modules/bitcoin/VerificationPeer.ts
 3. Confirm wallet/client documentation notes **`nCoinbaseMaturity = 500`** for both `coinbase` and `coinstake` coins on mainnet.
 4. Note `PruningService` limitation if using HTTPS RPC (`src/services/pruning.ts:105` omits `protocol`).
 
-### Phase 7 Status (In Progress — Tests 1, 2, 3, 5 & PoS `10,001` Passed; Syncing to `325,000`)
+### Phase 7 Status (In Progress — Tests 1, 2, 3, 5, PoS `10,001` & Protocol V2 `319,001` Passed; Syncing Toward Protocol V3)
 - **Target daemon**: `192.168.0.207` (`15714` P2P / `15715` RPC, `/Blackcoin More:28.4.2/`, protocol `70016`, `chain: "main"`, `txindex` + `coinstatsindex` synced at `6,160,649`+, `initialblockdownload: false`, `listwallets: []`).
 - **Docker stack (`blackcore-mainnet` network)**: `blackcore-mongo` (`blackcore_mainnet` + `bws_mainnet`), `blackcore-node-mainnet` (`:3000`, `threads: 4`, syncing from genesis), `blackcore-bws-mainnet` (`:3232`, `messagebroker.js` + `bcmonitor.js` scoped to `blk.livenet` only + `bws.js`), and `blackcore-clients-mainnet` (`EDITOR=cat`, `BITCORE_CLI_CHAIN=blk`, `BITCORE_CLI_NETWORK=mainnet`, `bitcore-cli` `11.12.1`).
 - **Live smoke checks passed**: `/block/0` (`000001faef25dec4…`, `version: 1`, `size: 186`), `/fee/2` (`{"feerate":0.001,"blocks":2}`), `/valid/blackcoin:` (`blk1q…` valid; `tblk1q…`/`blrt1q…` invalid), `BWC` (`livenet` `P2WPKH` `blk1qza4ma5llee58f4evgvts3xmlw667v2seqq48yn`, balance `0`), `bitcore-client` (`mainnet` `p2wpkh` `blk1qvp2qgqup883v477dfkwyyh273sknvj7rwgs0f8`, balance `0`).
@@ -268,6 +268,11 @@ Design matches `BCH`/`DOGE`/`LTC`: keep `src/modules/bitcoin/VerificationPeer.ts
   - `tx[0]` (SegWit commitment coinbase `89ce02290bda…`): `size: 149`, `vsize: 122`, `hasWitness: true`, `outSats: 0`, `getTxSizeMatch: true`.
   - `tx[1]` (PoS coinstake `c2b5cd9bb81f…`): `size: 283`, `fee: -150,904,400` (`1.50 BLK` + `28 × 32,300` fees — exact to the sat), `getTxSizeMatch: true`.
   - `tx[2..4]` (spends): each `size: 323`, `vsize: 323`, `fee: 32,300` (`100 sat/B`), `getTxSizeMatch: true`.
+- **Protocol V2 (`v7`) transition verified live (`319,000` → `319,001`)**:
+  - Verified against `blackcoin-more-262/src/kernel/chainparams.cpp:94-117`, `src/consensus/params.h:121`, and `src/validation.cpp:1672-1675,2450-2457`:
+    - `nProtocolV2Time = 1407053625` (`2014-08-03T08:13:45Z`): last `v6` block **`319,000`** (`fde1e196…`, `bits: 0x1d01e8de`); first `v7` block **`319,001`** (`36a15462…`, `reward: 34,092,425` sats, `processed: true`); `posLimitV2` (`0x000000000000ffff...`, compact `0x1b00ffff` / `453,050,367`) difficulty reset activates at **`319,002`** (raising retargeted difficulty to `~1.2M` by `320,016`).
+    - At tip `319,965` (`2014-08-04T01:40:32Z`): `987` `v7` blocks indexed (`0` unprocessed), `395` with user txs (`0` bad/non-positive `feeData`); across `300,000..314,633`, `3,598/3,598` multi-tx blocks (`transactionCount > 2`) have `feeTotal > 0` (`0` negative, `0` zero).
+  - **Protocol V3 (fixed `1.5 BLK` = `COIN * 3 / 2` + fees)** activates by timestamp at **`nProtocolV3Time = 1444028400` (`2015-10-05T07:00:00Z`)**, **not** at height `325,000` (PoS v2 still uses variable coin-age rewards).
 
 ---
 
@@ -317,7 +322,7 @@ Scope decision: **`mainnet` (`BLK`) and `testnet` (`tBLK`) only** (matching upst
   - Spot price: `GET https://api.coinpaprika.com/v1/tickers/blk-blackcoin` (`quotes.USD.price`, `access-control-allow-origin: *`, `max-age=30`, `20,000` req/month).
   - 24h sparkline: `GET https://api.coinpaprika.com/v1/tickers/blk-blackcoin/historical?start=<now-23h>&interval=1h` (returns **23** hourly points; free plan returns HTTP `402` if `start` > 24h ago; matches upstream Insight's hardcoded `'23 Hours'` dropdown in `chain-header.tsx:88`, clamped via `Math.max(0, priceList.length - hours)`).
   - Caveats: Exchange Rate card is hidden on `testnet`, do not display `ath_price` (outlier `$629.69`; low `volume_24h` ~$4.49), `PriceMetadataSpan` guards short arrays (`!lastPrice || prices.length < 2 || !startPrice`) and clamps with `Math.max(0, prices.length - hours)`, and cache behind Nginx/HAProxy for higher traffic.
-- **Still open**: test `tBLK` tile when both mainnet & testnet APIs are up together, optionally make `basename`/`homepage` configurable for root `/` hosting on `explorer.blackcoin.dev`, and verify modern PoS v3 blocks (`325,000+`) once mainnet sync reaches `325,000`.
+- **Still open**: test `tBLK` tile when both mainnet & testnet APIs are up together, optionally make `basename`/`homepage` configurable for root `/` hosting on `explorer.blackcoin.dev`, and verify **Protocol V3** fixed `1.5 BLK` blocks once mainnet sync passes `nProtocolV3Time = 1444028400` (`2015-10-05T07:00:00Z`; Protocol V2 `v7` already verified live at `319,000` → `319,001`).
 
 ---
 
